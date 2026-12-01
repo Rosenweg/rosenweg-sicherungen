@@ -1,0 +1,12 @@
+{
+  "_hinweis": "Eintrag fuer das App-Register (Rosenweg/Website apps-register.json, Abschnitt 'apps', Schluessel = 'app'). Erst damit nimmt die Anlage Releases dieses Repos an. Logo: assets/logo/rosenweg-sicherungen-192.png nach www img/apps/rosenweg-sicherungen.png.",
+  "app": "sicherungen",
+  "name": "Rosenweg Sicherungen",
+  "repo": "Rosenweg/rosenweg-sicherungen",
+  "paket": "ch.rosenweg4303.sicherungen",
+  "logo": "/img/apps/rosenweg-sicherungen.png",
+  "reihenfolge": 140,
+  "text": "Sicherungen der Rosenweg-Anlage im Blick und PCs per Klick sichern: Backup-Server mit Warnungen, PC vormerken, vom Netz starten, Sicherung starten, danach neu starten oder ausschalten.",
+  "fuer": "Für die Technik und den Präsidenten.",
+  "technik": true
+}

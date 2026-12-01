@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rosenweg Sicherungen
+Comment=Sicherungen der Rosenweg-Anlage im Blick und PCs per Klick sichern: Backup-Server prüfen, PC vormerken, Sicherung starten, danach neu starten oder ausschalten.
+Exec=rosenweg-sicherungen
+# Name im Symbol-Thema (hicolor), kein Pfad.
+Icon=rosenweg-sicherungen
+Terminal=false
+# Dateiname = GTK-Anwendungskennung (APPLICATION_ID in linux/CMakeLists.txt).
+StartupWMClass=ch.rosenweg4303.sicherungen
+# Kategorie "Rosenweg" im Startmenue der Stationen (os-stationen 60-programme.sh)
+Categories=Office;Utility;
+Keywords=Rosenweg;

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Startet Rosenweg Sicherungen aus /opt/rosenweg-sicherungen (Flutter-Buendel sucht data/
+# und lib/ neben der echten Programmdatei; wie rosenweg-profil, rosenweg-vm).
+exec /opt/rosenweg-sicherungen/rosenweg_sicherungen "$@"
