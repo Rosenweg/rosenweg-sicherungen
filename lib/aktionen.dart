@@ -19,6 +19,9 @@ enum PcAktion {
   neustarten,
   ausschalten,
   bearbeiten,
+  vorbereiten,
+  wiederherstellen,
+  umstellen,
 }
 
 class PcKnopf {
@@ -35,6 +38,37 @@ class PcKnopf {
 /// Die Knoepfe zu einem PC in seinem Stand (dieselbe Regel wie auf
 /// sicherungen.html). Laeuft gerade eine Sicherung, gibt es keinen.
 List<PcKnopf> knoepfeFuer(Pc p, Einrichtung e, {DateTime? jetzt}) {
+  final art = pcStand(p).art;
+  final basis = _standKnoepfe(p, e, jetzt: jetzt);
+  if (art == PcArt.laeuft) return basis;
+  // „Für Sicherung vorbereiten“ gehört vor „vom Netz starten“ (Schritt 2/3), sonst nicht.
+  final vorbereiten = (art == PcArt.nichtVorgemerkt || art == PcArt.vorgemerkt) && p.kannVorbereiten && !p.vorbereitung.wartet
+      ? [
+          PcKnopf(
+            PcAktion.vorbereiten,
+            p.vorbereitung.zustand == 'offen' ? 'Für Sicherung vorbereiten' : 'Erneut vorbereiten',
+            hinweis: 'Spielt auf dem PC alle virtio-Treiber und den Gast-Agenten ein und meldet Secure Boot und BitLocker. Der PC startet dabei nicht neu.',
+          ),
+        ]
+      : const <PcKnopf>[];
+  final vm = <PcKnopf>[
+    if (p.vmid != null && !p.jobLaeuft && e.kannWiederherstellen)
+      const PcKnopf(
+        PcAktion.wiederherstellen,
+        'Als VM wiederherstellen',
+        hinweis: 'Legt aus der neuesten Sicherung eine VM an (neue MAC, machine pc-q35-11.1, EFI-Disk nach Secure Boot am PC)',
+      ),
+    if (p.vm?.bus == 'sata' && !p.jobLaeuft && e.kannUmstellen)
+      const PcKnopf(
+        PcAktion.umstellen,
+        'Auf virtio umstellen',
+        hinweis: 'Hängt die Platten von SATA auf virtio-scsi um; die VM wird dazu neu gestartet. Bei Misserfolg zurück auf SATA.',
+      ),
+  ];
+  return [...basis, ...vorbereiten, ...vm];
+}
+
+List<PcKnopf> _standKnoepfe(Pc p, Einrichtung e, {DateTime? jetzt}) {
   final art = pcStand(p).art;
   final vormerken = e.kannVormerken;
   final sichern = e.kannSichern;
@@ -167,7 +201,99 @@ class PcAktionen extends ChangeNotifier {
     return 'Vormerkung entfernt. Der PC startet wieder normal.';
   });
 
+  Future<void> vorbereiten(BuildContext context, Pc p) async {
+    final ja = await frage(
+      context,
+      '${p.hostname} für die Sicherung vorbereiten?',
+      'Der PC spielt alle virtio-Treiber und den Gast-Agenten ein (beim ersten Mal lädt er rund 840 MB vom Netzstart-Server, das kann einige Minuten dauern) und meldet Secure Boot und BitLocker. Der PC startet dabei nicht neu.',
+      ja: 'Vorbereiten',
+    );
+    if (!ja || !context.mounted) return;
+    await _tun(context, p.id, () async {
+      await api.vorbereiten(p.id);
+      return 'Befehl gesendet. Der PC holt ihn gleich ab; das Ergebnis erscheint hier.';
+    });
+  }
+
+  Future<void> wiederherstellen(BuildContext context, Pc p) async {
+    final kannUmstellen = modell.einrichtung.kannUmstellen;
+    final umstellen = await showDialog<bool>(
+      context: context,
+      builder: (c) {
+        var an = true;
+        return StatefulBuilder(
+          builder: (c, setState) => AlertDialog(
+            title: Text('${p.hostname} als VM wiederherstellen?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Die neueste Sicherung (VM ${p.vmid}) wird als neue VM im Cluster angelegt, mit neuer MAC-Adresse (nie der des PCs), verbundenem Netz, '
+                  'machine pc-q35-11.1 und einer EFI-Disk passend zu Secure Boot am PC. Der Restore dauert je nach Grösse Stunden.',
+                ),
+                if (kannUmstellen) ...[
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: an,
+                    onChanged: (v) => setState(() => an = v ?? false),
+                    title: const Text('Danach auf virtio umstellen'),
+                    subtitle: const Text(
+                      'Die VM wird gestartet und von SATA auf virtio umgestellt (schneller). Kommt Windows nicht hoch, geht es von selbst zurück auf SATA.',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Abbrechen')),
+              FilledButton(onPressed: () => Navigator.pop(c, kannUmstellen && an), child: const Text('Wiederherstellen')),
+            ],
+          ),
+        );
+      },
+    );
+    if (umstellen == null || !context.mounted) return;
+    await _tun(context, p.id, () async {
+      final r = await api.wiederherstellen(p.id, umstellen: umstellen);
+      return 'Gestartet: VM ${r.vmid ?? '?'}${r.knoten == null ? '' : ' auf ${r.knoten}'}${r.umstellen ? ', danach Umstellung auf virtio' : ''}. Diese Seite zeigt den Stand.';
+    });
+  }
+
+  Future<void> umstellen(BuildContext context, Pc p) async {
+    final ja = await frage(
+      context,
+      'VM ${p.vm?.vmid ?? ''} auf virtio umstellen?',
+      'Die VM wird dazu gestartet und einmal neu gestartet; Windows muss hochkommen (der Gast-Agent muss laufen). Kommt es nicht hoch, geht es von selbst zurück auf SATA. Das dauert etwa 10 bis 20 Minuten.',
+      ja: 'Umstellen',
+    );
+    if (!ja || !context.mounted) return;
+    await _tun(context, p.id, () async {
+      final r = await api.umstellen(p.id, vmid: p.vm?.vmid);
+      return 'Umstellung gestartet (VM ${r.vmid ?? '?'}${r.knoten == null ? '' : ' auf ${r.knoten}'}).';
+    });
+  }
+
   Future<void> netzstart(BuildContext context, Pc p) async {
+    if (p.vorbereitung.secureBootAn) {
+      zeigeMeldung(
+        context,
+        'Secure Boot ist an – der Netzstart würde von der Firmware abgewiesen. Erst im BIOS ausschalten, dann erneut vorbereiten.',
+        fehler: true,
+      );
+      return;
+    }
+    if (p.kannVorbereiten && (p.vorbereitung.zustand == 'offen' || p.vorbereitung.zustand == 'fehler')) {
+      final trotzdem = await frage(
+        context,
+        '${p.hostname} ist noch nicht vorbereitet',
+        'Treiber, Gast-Agent, Secure Boot und BitLocker sind noch nicht geprüft. Ohne das fehlt der VM später der Gast-Agent, und der Secure-Boot-Zustand ist unbekannt.',
+        ja: 'Trotzdem vom Netz starten',
+      );
+      if (!trotzdem || !context.mounted) return;
+    }
     final ja = await frage(
       context,
       '${p.hostname} jetzt vom Netz starten?',
@@ -188,6 +314,16 @@ class PcAktionen extends ChangeNotifier {
 
   Future<void> starten(BuildContext context, Pc p, {required String ns}) async {
     final nummer = p.vmid != null ? 'VM ${p.vmid}' : 'die nächste freie Nummer ab 9001';
+    final abbild = modell.liste?.abbild;
+    if (abbild != null && abbild.veraltet) {
+      final weiter = await frage(
+        context,
+        'Das Abbild ist veraltet',
+        '${abbild.text}\n\nMit einem alten Abbild kann die Sicherung ein anderes VM-Format schreiben (bei VM 9001: machine pc-i440fx, kein SATA, Handarbeit). Erst neu bauen und ausrollen ist sicherer.',
+        ja: 'Trotzdem sichern',
+      );
+      if (!weiter || !context.mounted) return;
+    }
     final ja = await frage(
       context,
       '${p.hostname} jetzt sichern?',
@@ -251,6 +387,12 @@ class PcAktionen extends ChangeNotifier {
         return Future.value();
       case PcAktion.nachsehen:
         return nachsehen(context, p);
+      case PcAktion.vorbereiten:
+        return vorbereiten(context, p);
+      case PcAktion.wiederherstellen:
+        return wiederherstellen(context, p);
+      case PcAktion.umstellen:
+        return umstellen(context, p);
       case PcAktion.starten:
       case PcAktion.erneutStarten:
         return starten(context, p, ns: modell.liste?.ns ?? 'Rosenweg9/pc');

@@ -111,8 +111,93 @@ class StandAnzeige extends StatelessWidget {
           if (netz.isNotEmpty) zeile(netz),
           if (letzterLaufText(pc).isNotEmpty) zeile(letzterLaufText(pc)),
           if (letztePbsText(pc).isNotEmpty) zeile(letztePbsText(pc)),
+          if (pc.live?.erreichbar == true && pc.liveAbbildVeraltet)
+            zeile(
+              'Das Abbild, in dem der PC läuft, ist älter als der letzte Stand auf main – vor dem Sichern neu bauen und ausrollen.',
+              stil: klein?.copyWith(color: RosenwegFarben.warnung),
+            ),
+          if (pc.kannVorbereiten && (art == PcArt.nichtVorgemerkt || art == PcArt.vorgemerkt))
+            ..._vorbereitung(context, pc.vorbereitung, klein),
+          if (vmZeilen(pc).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('VM im Cluster', style: t.labelLarge),
+            for (final z in vmZeilen(pc)) zeile(z),
+          ],
         ],
       ],
+    );
+  }
+}
+
+/// Der Schritt „Für Sicherung vorbereiten“: Ergebnis des Agenten mit Hinweisen.
+List<Widget> _vorbereitung(BuildContext context, Vorbereitung v, TextStyle? klein) {
+  final t = Theme.of(context).textTheme;
+  final art = switch (v.zustand) {
+    'ok' => HinweisArt.gut,
+    'warnung' => HinweisArt.warnung,
+    'fehler' => HinweisArt.fehler,
+    _ => HinweisArt.info,
+  };
+  return [
+    const SizedBox(height: 8),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('Vorbereitung', style: t.labelLarge),
+        Marke(vorbereitungTitel(v), art: art, grau: v.zustand == 'offen'),
+      ],
+    ),
+    Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(vorbereitungDetail(v), style: klein),
+    ),
+    for (final h in v.hinweise)
+      Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text('⚠ $h', style: klein?.copyWith(color: RosenwegFarben.warnung)),
+      ),
+  ];
+}
+
+/// Banner oben in der Liste: Stand des Abbilds auf dem Netzstart-Server, mit
+/// Warnung, wenn es aelter ist als der letzte Stand der Sicherungs-Software auf main.
+class AbbildBanner extends StatelessWidget {
+  const AbbildBanner(this.abbild, {super.key});
+  final AbbildStand? abbild;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = abbild;
+    if (a == null) return const SizedBox.shrink();
+    final t = Theme.of(context).textTheme;
+    final f = Theme.of(context).colorScheme;
+    final warn = a.stufe == 'warnung';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: (warn ? RosenwegFarben.warnung : f.onSurfaceVariant).withValues(alpha: 0.08),
+          border: Border.all(color: (warn ? RosenwegFarben.warnung : f.outlineVariant).withValues(alpha: 0.5)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(abbildText(a), style: t.bodySmall),
+            if (a.text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  warn ? '⚠ ${a.text}' : a.text,
+                  style: warn ? t.bodyMedium?.copyWith(color: RosenwegFarben.warnung) : t.bodySmall?.copyWith(color: f.onSurfaceVariant),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

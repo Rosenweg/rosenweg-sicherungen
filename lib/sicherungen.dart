@@ -202,12 +202,125 @@ class Netzstart {
   bool offen(DateTime jetzt) => erledigtAm == null && gueltigBis != null && gueltigBis!.isAfter(jetzt);
 }
 
+/// Ergebnis des Agent-Befehls „Für Sicherung vorbereiten“ (Treiber, Gast-Agent,
+/// Secure Boot, BitLocker), wie die API es bewertet.
+class Vorbereitung {
+  Vorbereitung.aus(Map<String, dynamic> j)
+    : zustand = _s(j['zustand']) ?? 'offen',
+      text = _s(j['text']) ?? '',
+      hinweise = _sl(j['hinweise']),
+      erledigtAm = _d(j['erledigt_am']),
+      secureBoot = _s(_m(j['ergebnis'])['secure_boot']),
+      bitlocker = _s(_m(j['ergebnis'])['bitlocker']),
+      treiber = _s(_m(j['ergebnis'])['treiber']),
+      gastAgent = _s(_m(j['ergebnis'])['gastagent']);
+  const Vorbereitung.offen()
+    : zustand = 'offen',
+      text = 'Noch nicht vorbereitet.',
+      hinweise = const [],
+      erledigtAm = null,
+      secureBoot = null,
+      bitlocker = null,
+      treiber = null,
+      gastAgent = null;
+
+  /// offen | wartet | ok | warnung | fehler
+  final String zustand;
+  final String text;
+  final List<String> hinweise;
+  final DateTime? erledigtAm;
+  final String? secureBoot; // aus | an | bios | unbekannt
+  final String? bitlocker; // aus | an | unbekannt
+  final String? treiber;
+  final String? gastAgent;
+
+  bool get wartet => zustand == 'wartet';
+  bool get fertig => zustand == 'ok' || zustand == 'warnung';
+  bool get secureBootAn => secureBoot == 'an';
+}
+
 class PcAgent {
   PcAgent.aus(Map<String, dynamic> j)
     : kannNetzstart = j['kann_netzstart'] == true,
+      kannVorbereiten = j['kann_vorbereiten'] == true,
+      vorbereitung = j['vorbereitung'] is Map<String, dynamic>
+          ? Vorbereitung.aus(j['vorbereitung'] as Map<String, dynamic>)
+          : const Vorbereitung.offen(),
       netzstart = j['netzstart'] is Map<String, dynamic> ? Netzstart.aus(j['netzstart'] as Map<String, dynamic>) : null;
   final bool kannNetzstart;
+  final bool kannVorbereiten;
+  final Vorbereitung vorbereitung;
   final Netzstart? netzstart;
+}
+
+/// Die wiederhergestellte VM im Cluster.
+class PcVm {
+  PcVm.aus(Map<String, dynamic> j)
+    : vmid = _i(j['vmid']) ?? 0,
+      name = _s(j['name']),
+      knoten = _s(j['knoten']),
+      status = _s(j['status']),
+      bus = _s(j['bus']),
+      machine = _s(j['machine']),
+      netz = _s(j['netz']);
+  final int vmid;
+  final String? name;
+  final String? knoten;
+  final String? status;
+
+  /// sata | scsi | virtio (Systemplatte)
+  final String? bus;
+  final String? machine;
+  final String? netz;
+}
+
+/// Ein Auftrag „Als VM wiederherstellen“ oder „Auf virtio umstellen“.
+class PcJob {
+  PcJob.aus(Map<String, dynamic> j)
+    : art = _s(j['art']) ?? '',
+      vmid = _i(j['vmid']),
+      knoten = _s(j['knoten']),
+      zustand = _s(j['zustand']) ?? 'laeuft',
+      text = _s(j['text']) ?? '',
+      hinweise = _sl(j['hinweise']),
+      gestartetAm = _d(j['gestartet_am']),
+      beendetAm = _d(j['beendet_am']);
+  final String art; // wiederherstellen | umstellen
+  final int? vmid;
+  final String? knoten;
+  final String zustand; // laeuft | erfolg | fehler
+  final String text;
+  final List<String> hinweise;
+  final DateTime? gestartetAm;
+  final DateTime? beendetAm;
+  bool get laeuft => zustand == 'laeuft';
+  String get artText => art == 'umstellen' ? 'Umstellung auf virtio' : 'Wiederherstellung';
+}
+
+/// Stand des Abbilds auf dem Netzstart-Server gegenueber main (oder das eines PCs).
+class AbbildStand {
+  AbbildStand.aus(Map<String, dynamic> j)
+    : commit = _s(_m(j['version'])['sicherung_commit']) ?? _s(_m(j['version'])['commit']),
+      bau = _d(_m(j['version'])['bau']),
+      ungespeichert = _m(j['version'])['ungespeichert'] == true,
+      hatStand = j['version'] is Map<String, dynamic>,
+      sollCommit = _s(_m(j['soll'])['sha']),
+      sollTitel = _s(_m(j['soll'])['titel']),
+      stufe = _s(_m(j['bewertung'])['stufe']) ?? 'unbekannt',
+      veraltet = _m(j['bewertung'])['veraltet'] == true,
+      text = _s(_m(j['bewertung'])['text']) ?? '';
+  final String? commit;
+  final DateTime? bau;
+  final bool ungespeichert;
+  final bool hatStand;
+  final String? sollCommit;
+  final String? sollTitel;
+
+  /// ok | warnung | info | unbekannt
+  final String stufe;
+  final bool veraltet;
+  final String text;
+  String get kurz => (commit ?? '?').length > 8 ? commit!.substring(0, 8) : (commit ?? '?');
 }
 
 class LetztePbs {
@@ -240,7 +353,10 @@ class Pc {
       lauf = j['lauf'] is Map<String, dynamic> ? PcLauf.aus(j['lauf'] as Map<String, dynamic>) : null,
       live = j['live'] is Map<String, dynamic> ? PcLive.aus(j['live'] as Map<String, dynamic>) : null,
       agent = j['agent'] is Map<String, dynamic> ? PcAgent.aus(j['agent'] as Map<String, dynamic>) : null,
-      letztePbs = j['letzte_pbs'] is Map<String, dynamic> ? LetztePbs.aus(j['letzte_pbs'] as Map<String, dynamic>) : null;
+      letztePbs = j['letzte_pbs'] is Map<String, dynamic> ? LetztePbs.aus(j['letzte_pbs'] as Map<String, dynamic>) : null,
+      vm = j['vm'] is Map<String, dynamic> ? PcVm.aus(j['vm'] as Map<String, dynamic>) : null,
+      job = j['job'] is Map<String, dynamic> ? PcJob.aus(j['job'] as Map<String, dynamic>) : null,
+      liveAbbildVeraltet = _m(j['live_abbild'])['veraltet'] == true;
 
   final String id;
   final bool eigen;
@@ -264,9 +380,17 @@ class Pc {
   final PcLive? live;
   final PcAgent? agent;
   final LetztePbs? letztePbs;
+  final PcVm? vm;
+  final PcJob? job;
+
+  /// Das Abbild, in dem der PC gerade laeuft, ist aelter als main.
+  final bool liveAbbildVeraltet;
 
   String get macAnzeige => mac == null ? '' : mac!.replaceAll('-', ':');
   bool get kannNetzstart => agent?.kannNetzstart ?? false;
+  bool get kannVorbereiten => agent?.kannVorbereiten ?? false;
+  Vorbereitung get vorbereitung => agent?.vorbereitung ?? const Vorbereitung.offen();
+  bool get jobLaeuft => job?.laeuft ?? false;
   bool get laufAktiv => lauf?.aktiv ?? false;
 }
 
@@ -329,14 +453,26 @@ class Einrichtung {
     : vormerken = _sl(j['vormerken']),
       sichern = _sl(j['sichern']),
       pbs = _sl(j['pbs']),
-      adressen = _sl(j['adressen']);
-  const Einrichtung.leer() : vormerken = const [], sichern = const [], pbs = const [], adressen = const [];
+      adressen = _sl(j['adressen']),
+      wiederherstellen = _sl(j['wiederherstellen']),
+      umstellen = _sl(j['umstellen']);
+  const Einrichtung.leer()
+    : vormerken = const [],
+      sichern = const [],
+      pbs = const [],
+      adressen = const [],
+      wiederherstellen = const [],
+      umstellen = const [];
   final List<String> vormerken;
   final List<String> sichern;
   final List<String> pbs;
   final List<String> adressen;
+  final List<String> wiederherstellen;
+  final List<String> umstellen;
   bool get kannVormerken => vormerken.isEmpty;
   bool get kannSichern => sichern.isEmpty;
+  bool get kannWiederherstellen => wiederherstellen.isEmpty;
+  bool get kannUmstellen => umstellen.isEmpty;
 }
 
 /// Hinweis zur fehlenden Einrichtung: was geht nicht, was fehlt, wer richtet es ein.
@@ -360,12 +496,24 @@ class PcListe {
           : const Einrichtung.leer(),
       hinweise = [for (final h in _ml(j['hilfe'])) EinrichtungsHinweis.aus(h)],
       ns = _s(j['ns']) ?? 'Rosenweg9/pc',
+      abbild = j['abbild'] is Map<String, dynamic> ? AbbildStand.aus(j['abbild'] as Map<String, dynamic>) : null,
       vormerkFehler = _s(j['vormerk_fehler']);
+  final AbbildStand? abbild;
   final List<Pc> pcs;
   final Einrichtung einrichtung;
   final List<EinrichtungsHinweis> hinweise;
   final String ns;
   final String? vormerkFehler;
+}
+
+class WiederherstellErgebnis {
+  WiederherstellErgebnis.aus(Object? j)
+    : vmid = j is Map ? _i(j['vmid']) : null,
+      knoten = j is Map ? _s(j['knoten']) : null,
+      umstellen = j is Map && j['umstellen'] == true;
+  final int? vmid;
+  final String? knoten;
+  final bool umstellen;
 }
 
 class StartErgebnis {
@@ -406,6 +554,18 @@ class SicherungenApi {
   Future<StartErgebnis> starten(String id) async => StartErgebnis.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/start', {}));
   Future<void> neustarten(String id) => api.post('/api/sicherungen/pcs/${_p(id)}/neustart', {});
   Future<void> ausschalten(String id) => api.post('/api/sicherungen/pcs/${_p(id)}/ausschalten', {});
+
+  /// „Als VM wiederherstellen“: neueste Sicherung des PCs, [umstellen] = danach auf virtio.
+  Future<WiederherstellErgebnis> wiederherstellen(String id, {required bool umstellen}) async =>
+      WiederherstellErgebnis.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/wiederherstellen', {'umstellen': umstellen}));
+
+  /// „Auf virtio umstellen“ der wiederhergestellten VM.
+  Future<WiederherstellErgebnis> umstellen(String id, {int? vmid}) async =>
+      WiederherstellErgebnis.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/umstellen', {'vmid': ?vmid}));
+
+  /// „Für Sicherung vorbereiten“: Befehl an den Rosenweg-Agenten (Treiber, Gast-Agent, Secure Boot, BitLocker).
+  Future<void> vorbereiten(String id) =>
+      api.post('/api/stations/v2/admin/${_p(id)}/befehle', {'art': 'sicherung_vorbereiten', 'parameter': {}});
 
   /// „Einmal vom Netz starten“ ueber den Rosenweg-Agenten (wie auf /stationen).
   Future<void> netzstart(String id) => api.post('/api/stations/v2/admin/${_p(id)}/befehle', {
