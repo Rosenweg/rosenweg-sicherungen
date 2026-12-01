@@ -33,7 +33,7 @@ android {
     }
 
     // Rosenweg-Signierschluessel nur ueber Umgebungsvariablen (CI-Secrets,
-    // siehe .github/workflows/android.yml). Ohne sie: Debug-Signatur, damit
+    // siehe rosenweg-basis app.yml). Ohne sie: Debug-Signatur, damit
     // `flutter run --release` und der CI-Bau ohne Schluessel gehen.
     val signierDatei = providers.environmentVariable("SIGNING_STORE_FILE").orNull
     signingConfigs {

@@ -62,7 +62,7 @@ flutter analyze && flutter test
 | `lib/attrappe.dart` | Vorführdaten statt der API (Tests, Entwicklung) |
 | `assets/logo/` | Logo aus dem Baukasten der Basis: `sh assets/logo/erzeugen.sh ../rosenweg-basis` |
 | `linux/paket/`, `macos/installer/`, `windows/installer/` | Pakete und Installer |
-| `.github/workflows/` | Bau je Plattform wie in rosenweg-salz |
+| `.github/workflows/` | `app.yml` (ruft den gemeinsamen Bau- und Release-Workflow aus rosenweg-basis), `apps.yml` (Release an /apps) |
 
 ## Veröffentlichen
 
