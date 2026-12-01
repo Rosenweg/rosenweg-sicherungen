@@ -70,6 +70,14 @@ String sicherungenFehlerText(Object e) {
       'Das hat nicht geklappt. Bitte in ein paar Minuten noch einmal versuchen; wenn es wieder scheitert, die Technik informieren.',
     ),
     (
+      RegExp(r'^Wiederherstellen ist noch nicht eingerichtet'),
+      'Das Wiederherstellen als VM ist auf dem Server noch nicht eingerichtet. Das kann die Technik einmal einrichten; hier lässt es sich nicht anklicken.',
+    ),
+    (
+      RegExp(r'^Umstellen auf virtio ist noch nicht eingerichtet'),
+      'Das Umstellen auf virtio ist auf dem Server noch nicht eingerichtet. Das kann die Technik einmal einrichten; hier lässt es sich nicht anklicken.',
+    ),
+    (
       RegExp(r'ob der PC vorgemerkt ist'),
       'Gerade lässt sich nicht prüfen, ob der PC vorgemerkt ist. Bitte in ein paar Minuten noch einmal versuchen.',
     ),
@@ -166,6 +174,56 @@ String? autoText(Pc p, PcArt art) {
     if (art == PcArt.bereitZumSichern && p.vorgemerkt) return 'Die Sicherung startet gleich von selbst.';
   }
   return null;
+}
+
+/// Stand des Abbilds auf dem Netzstart-Server in Worten (Banner oben in der Liste).
+String abbildText(AbbildStand a) {
+  final stand = a.hatStand
+      ? 'Stand ${a.kurz}, gebaut ${datumZeit(a.bau)}${a.ungespeichert ? ' (mit nicht gespeicherten Änderungen)' : ''}'
+      : 'kein Stand bekannt';
+  final soll = a.sollCommit == null
+      ? ''
+      : ' · Letzter Stand der Sicherungs-Software auf main: ${a.sollCommit!.substring(0, 8)}${a.sollTitel == null || a.sollTitel!.isEmpty ? '' : ' „${a.sollTitel}“'}';
+  return 'Abbild auf dem Netzstart-Server: $stand$soll';
+}
+
+/// Der Schritt „Für Sicherung vorbereiten“ eines PCs (Treiber, Gast-Agent, Secure Boot, BitLocker).
+String vorbereitungTitel(Vorbereitung v) => switch (v.zustand) {
+  'ok' => 'Vorbereitet',
+  'warnung' => 'Vorbereitet, mit Hinweisen',
+  'fehler' => 'Vorbereitung fehlgeschlagen',
+  'wartet' => 'Wird vorbereitet …',
+  _ => 'Noch nicht vorbereitet',
+};
+
+String vorbereitungDetail(Vorbereitung v) {
+  if (!v.fertig) return v.text;
+  String sb(String? x) => switch (x) {
+    'aus' => 'aus',
+    'an' => 'AN',
+    'bios' => 'BIOS-Modus',
+    _ => 'unbekannt',
+  };
+  return 'Secure Boot ${sb(v.secureBoot)} · BitLocker ${v.bitlocker == 'an' ? 'AN' : (v.bitlocker == 'aus' ? 'aus' : 'unbekannt')} · '
+      'Treiber ${v.treiber == 'ok' ? 'installiert' : 'fehlen'} · Gast-Agent ${v.gastAgent == 'ok' ? 'da' : 'fehlt'}'
+      '${v.erledigtAm == null ? '' : ' (${datumZeit(v.erledigtAm)})'}';
+}
+
+/// Die VM im Cluster und der letzte Auftrag, in Worten (zwei Zeilen).
+List<String> vmZeilen(Pc p) {
+  final v = p.vm;
+  final j = p.job;
+  return [
+    if (v != null)
+      'VM ${v.vmid}${v.name == null ? '' : ' „${v.name}“'} auf ${v.knoten ?? '?'}, ${v.status ?? '?'}'
+          '${v.bus == null ? '' : ', Platten an ${v.bus}'}${v.netz == null ? '' : ', Netz ${v.netz}'}${v.machine == null ? '' : ', ${v.machine}'}'
+    else if (j != null || p.vmid != null)
+      'Noch keine VM im Cluster.',
+    if (j != null && j.laeuft) '${j.artText} läuft (VM ${j.vmid} auf ${j.knoten ?? '?'}): ${j.text}',
+    if (j != null && !j.laeuft) '${j.artText} (${datumZeit(j.beendetAm ?? j.gestartetAm)}): ${j.text}',
+    if (j != null && !j.laeuft)
+      for (final h in j.hinweise) '· $h',
+  ];
 }
 
 String letzterLaufText(Pc p) {

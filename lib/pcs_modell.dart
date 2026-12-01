@@ -39,7 +39,7 @@ class PcsModell extends ChangeNotifier with WidgetsBindingObserver {
   void nachsehenFuer(String id) => _pruefen.add(id);
   void nichtMehrNachsehen(String id) => _pruefen.remove(id);
 
-  bool get _etwasGeschieht => pcs.any((p) => pcStand(p).art.aktiv);
+  bool get _etwasGeschieht => pcs.any((p) => pcStand(p).art.aktiv || p.jobLaeuft || p.vorbereitung.wartet);
 
   Future<void> laden() async {
     if (_laedt) return;

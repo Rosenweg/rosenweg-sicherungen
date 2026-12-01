@@ -238,6 +238,158 @@ void main() {
     });
   });
 
+  group('Abbild, Vorbereitung, Wiederherstellen und Umstellen', () {
+    test('Stand des Abbilds und Einrichtung werden gelesen', () async {
+      final l = await SicherungenApi(RosenwegApi(Attrappe(abbildVeraltet: true, umstellenFehlt: ['PVE_KNOTEN_ADRESSEN']))).pcs();
+      expect(l.abbild!.veraltet, isTrue);
+      expect(l.abbild!.kurz, 'aaaaaaa1');
+      expect(l.abbild!.sollTitel, 'Sicherung: SATA zuerst');
+      expect(abbildText(l.abbild!), contains('Stand aaaaaaa1'));
+      expect(l.einrichtung.kannUmstellen, isFalse);
+      expect(l.einrichtung.kannWiederherstellen, isTrue);
+      final ok = await SicherungenApi(RosenwegApi(Attrappe())).pcs();
+      expect(ok.abbild!.veraltet, isFalse);
+      expect(ok.abbild!.stufe, 'ok');
+    });
+
+    test('Vorbereitung: Zustaende und Texte', () {
+      final v = Vorbereitung.aus({
+        'zustand': 'warnung',
+        'hinweise': ['Secure Boot ist an'],
+        'ergebnis': {'secure_boot': 'an', 'bitlocker': 'an', 'treiber': 'ok', 'gastagent': 'fehlt'},
+      });
+      expect(v.fertig, isTrue);
+      expect(v.secureBootAn, isTrue);
+      expect(vorbereitungTitel(v), 'Vorbereitet, mit Hinweisen');
+      expect(vorbereitungDetail(v), contains('Secure Boot AN'));
+      expect(vorbereitungDetail(v), contains('Gast-Agent fehlt'));
+      expect(const Vorbereitung.offen().fertig, isFalse);
+      expect(pc({}).vorbereitung.zustand, 'offen');
+      expect(Vorbereitung.aus({'zustand': 'wartet'}).wartet, isTrue);
+    });
+
+    test('Knoepfe: vorbereiten vor dem Netzstart, wiederherstellen und umstellen nach Lage', () {
+      final e = Einrichtung.aus({});
+      List<PcAktion> a(Pc p, [Einrichtung? x]) => [for (final k in knoepfeFuer(p, x ?? e)) k.aktion];
+      final kasse = pc({
+        'mac': 'aa',
+        'vorgemerkt': true,
+        'agent': {'kann_netzstart': true, 'kann_vorbereiten': true},
+      });
+      expect(a(kasse), containsAllInOrder([PcAktion.netzstart, PcAktion.vorbereiten]));
+      // ohne Agent kein Vorbereiten
+      expect(a(pc({'mac': 'aa', 'vorgemerkt': true})), isNot(contains(PcAktion.vorbereiten)));
+      // laeuft die Sicherung, gibt es gar nichts
+      expect(
+        a(
+          pc({
+            'mac': 'aa',
+            'lauf': {'id': 1, 'zustand': 'laeuft'},
+            'vmid': 9001,
+            'agent': {'kann_vorbereiten': true},
+          }),
+        ),
+        isEmpty,
+      );
+      // Wiederherstellen: nur mit Sicherung (VM-Nummer), Umstellen: nur bei SATA
+      final saal = pc({
+        'mac': 'aa',
+        'vmid': 9003,
+        'vm': {'vmid': 9004, 'bus': 'sata'},
+      });
+      expect(a(saal), containsAll([PcAktion.wiederherstellen, PcAktion.umstellen]));
+      expect(
+        a(
+          pc({
+            'mac': 'aa',
+            'vmid': 9003,
+            'vm': {'vmid': 9004, 'bus': 'scsi'},
+          }),
+        ),
+        isNot(contains(PcAktion.umstellen)),
+      );
+      expect(a(pc({'mac': 'aa'})), isNot(contains(PcAktion.wiederherstellen)));
+      // laeuft ein Auftrag, kein zweiter
+      final job = pc({
+        'mac': 'aa',
+        'vmid': 9003,
+        'vm': {'vmid': 9004, 'bus': 'sata'},
+        'job': {'art': 'wiederherstellen', 'zustand': 'laeuft', 'vmid': 9004},
+      });
+      expect(a(job), isNot(contains(PcAktion.wiederherstellen)));
+      expect(a(job), isNot(contains(PcAktion.umstellen)));
+      expect(job.jobLaeuft, isTrue);
+      // nicht eingerichtet: Knoepfe fehlen
+      expect(
+        a(
+          saal,
+          Einrichtung.aus({
+            'wiederherstellen': ['X'],
+            'umstellen': ['Y'],
+          }),
+        ),
+        isNot(contains(PcAktion.wiederherstellen)),
+      );
+      expect(
+        a(
+          saal,
+          Einrichtung.aus({
+            'umstellen': ['Y'],
+          }),
+        ),
+        isNot(contains(PcAktion.umstellen)),
+      );
+    });
+
+    test('VM-Zeilen: VM, laufender Auftrag, Ergebnis mit Hinweisen', () {
+      final p = pc({
+        'vmid': 9001,
+        'vm': {'vmid': 9002, 'name': 'r9', 'knoten': 'pve1', 'status': 'running', 'bus': 'scsi', 'machine': 'pc-q35-11.1', 'netz': 'vmbr0'},
+        'job': {
+          'art': 'wiederherstellen',
+          'zustand': 'erfolg',
+          'text': 'Wiederhergestellt und auf virtio umgestellt.',
+          'hinweise': ['machine war pc-i440fx-11.1, jetzt pc-q35-11.1'],
+          'beendet_am': '2026-12-01T10:00:00Z',
+        },
+      });
+      final z = vmZeilen(p);
+      expect(z.first, 'VM 9002 „r9“ auf pve1, running, Platten an scsi, Netz vmbr0, pc-q35-11.1');
+      expect(z.join('\n'), contains('Wiederherstellung ('));
+      expect(z.join('\n'), contains('· machine war pc-i440fx-11.1'));
+      expect(vmZeilen(pc({})), isEmpty);
+      expect(vmZeilen(pc({'vmid': 9001})), ['Noch keine VM im Cluster.']);
+    });
+
+    test('Wiederherstellen und Umstellen: Aufrufe der API', () async {
+      final att = Attrappe();
+      final api = SicherungenApi(RosenwegApi(att));
+      final r = await api.wiederherstellen('saal', umstellen: false);
+      expect(att.anfragen.last.pfad, '/api/sicherungen/pcs/saal/wiederherstellen');
+      expect(att.anfragen.last.koerper, {'umstellen': false});
+      expect(r.vmid, 9005);
+      expect(r.knoten, 'pve1');
+      await api.umstellen('saal', vmid: 9004);
+      expect(att.anfragen.last.koerper, {'vmid': 9004});
+      await api.vorbereiten('kasse');
+      expect(att.anfragen.last.pfad, '/api/stations/v2/admin/kasse/befehle');
+      expect(att.anfragen.last.koerper, {'art': 'sicherung_vorbereiten', 'parameter': <String, dynamic>{}});
+      expect((await api.pcs()).pcs.firstWhere((p) => p.id == 'kasse').vorbereitung.fertig, isTrue);
+      // mit der Karte: erst nach E-Mail-Bestaetigung
+      final k = SicherungenApi(RosenwegApi(Attrappe(karte: true)));
+      await expectLater(k.wiederherstellen('saal', umstellen: true), throwsA(isA<BestaetigungPerEmail>()));
+      await expectLater(k.umstellen('saal'), throwsA(isA<BestaetigungPerEmail>()));
+    });
+
+    test('Fehlertexte: nicht eingerichtet', () {
+      expect(
+        sicherungenFehlerText(ApiFehler(503, 'Wiederherstellen ist noch nicht eingerichtet: PVE_API_TOKEN')),
+        isNot(contains('PVE_API_TOKEN')),
+      );
+      expect(sicherungenFehlerText(ApiFehler(503, 'Umstellen auf virtio ist noch nicht eingerichtet: Schlüssel x')), contains('Technik'));
+    });
+  });
+
   group('API gegen die Attrappe', () {
     late Attrappe att;
     late SicherungenApi api;

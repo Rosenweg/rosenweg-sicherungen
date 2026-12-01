@@ -139,11 +139,144 @@ void main() {
     await zuPcs(t);
     await t.tap(find.text('PC vom Netz starten').last);
     await t.pumpAndSettle();
+    // Der Kasse-PC ist noch nicht vorbereitet: erst die Rueckfrage
+    expect(find.textContaining('noch nicht vorbereitet'), findsOneWidget);
+    await t.tap(imDialog('Trotzdem vom Netz starten'));
+    await t.pumpAndSettle();
     expect(find.textContaining('in etwa 2 Minuten neu'), findsOneWidget);
     await t.tap(imDialog('Vom Netz starten'));
     await t.pumpAndSettle();
     expect(posts(a, '/api/stations/v2/admin/kasse/befehle'), 1);
     expect(find.text('Befehl ist unterwegs …'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Abbild-Stand: Banner mit Warnung, wenn es aelter ist als main', (t) async {
+    await zeigen(t, a: Attrappe(abbildVeraltet: true));
+    await zuPcs(t);
+    expect(find.textContaining('Abbild auf dem Netzstart-Server: Stand aaaaaaa1'), findsOneWidget);
+    expect(find.textContaining('Sicherung: SATA zuerst'), findsOneWidget);
+    expect(find.textContaining('älter als der letzte Commit'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Abbild aktuell: keine Warnung', (t) async {
+    await zeigen(t);
+    await zuPcs(t);
+    expect(find.textContaining('Abbild entspricht dem letzten Stand'), findsOneWidget);
+    expect(find.textContaining('älter als der letzte Commit'), findsNothing);
+    await ende(t);
+  });
+
+  testWidgets('Sicherung starten mit veraltetem Abbild fragt zusaetzlich nach', (t) async {
+    final a = await zeigen(t, a: Attrappe(abbildVeraltet: true));
+    await zuPcs(t);
+    await t.tap(find.text('Sicherung starten'));
+    await t.pumpAndSettle();
+    expect(find.text('Das Abbild ist veraltet'), findsOneWidget);
+    await t.tap(imDialog('Trotzdem sichern'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Archiv-PC jetzt sichern?'), findsOneWidget);
+    expect(posts(a, '/start'), 0);
+    await ende(t);
+  });
+
+  testWidgets('Fuer Sicherung vorbereiten: eigener Schritt vor dem Netzstart, Ergebnis wird gezeigt', (t) async {
+    final a = await zeigen(t);
+    await zuPcs(t);
+    await t.tap(find.text('Kasse-PC').first);
+    await t.pumpAndSettle();
+    expect(find.text('Noch nicht vorbereitet'), findsOneWidget);
+    await t.tap(find.text('Für Sicherung vorbereiten'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Der PC startet dabei nicht neu'), findsWidgets);
+    await t.tap(imDialog('Vorbereiten'));
+    await t.pumpAndSettle();
+    final r = a.anfragen.lastWhere((r) => r.pfad.endsWith('/api/stations/v2/admin/kasse/befehle'));
+    expect(r.koerper, {'art': 'sicherung_vorbereiten', 'parameter': <String, dynamic>{}});
+    expect(find.text('Vorbereitet'), findsOneWidget);
+    expect(find.textContaining('Secure Boot aus · BitLocker aus'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Secure Boot an: Netzstart wird nicht gesetzt', (t) async {
+    final a = await zeigen(t);
+    (a.pc('kasse')!['agent'] as Map)['vorbereitung'] = {
+      'zustand': 'warnung',
+      'text': 'Vorbereitet, mit Hinweisen.',
+      'hinweise': ['Secure Boot ist an: der Netzstart wird von der Firmware abgewiesen. Erst im BIOS ausschalten.'],
+      'ergebnis': {'treiber': 'ok', 'gastagent': 'ok', 'secure_boot': 'an', 'bitlocker': 'an'},
+    };
+    await zuPcs(t);
+    await t.tap(find.text('PC vom Netz starten').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Secure Boot ist an – der Netzstart würde'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(posts(a, '/api/stations/v2/admin/kasse/befehle'), 0);
+    await ende(t);
+  });
+
+  testWidgets('Als VM wiederherstellen: Haken „danach auf virtio umstellen“ (Vorgabe an), Auftrag laeuft', (t) async {
+    final a = await zeigen(t);
+    await zuPcs(t);
+    await t.tap(find.text('Saal-PC').first);
+    await t.pumpAndSettle();
+    expect(find.textContaining('VM 9004 „saal-pc-vm“ auf pve1, stopped, Platten an sata, Netz vmbr0, pc-q35-11.1'), findsOneWidget);
+    await t.tap(find.text('Als VM wiederherstellen'));
+    await t.pumpAndSettle();
+    expect(find.text('Danach auf virtio umstellen'), findsOneWidget);
+    expect(find.textContaining('neuer MAC-Adresse (nie der des PCs)'), findsOneWidget);
+    await t.tap(imDialog('Wiederherstellen'));
+    await t.pumpAndSettle();
+    final r = a.anfragen.firstWhere((r) => r.pfad.endsWith('/pcs/saal/wiederherstellen'));
+    expect(r.koerper, {'umstellen': true});
+    expect(find.textContaining('Gestartet: VM 9005 auf pve1, danach Umstellung auf virtio'), findsOneWidget);
+    expect(find.textContaining('Wiederherstellung läuft (VM 9005 auf pve1)'), findsOneWidget);
+    expect(find.text('Als VM wiederherstellen'), findsNothing, reason: 'solange der Auftrag laeuft, kein zweiter');
+    await ende(t);
+  });
+
+  testWidgets('Wiederherstellen ohne Haken schickt umstellen: false; mit Karte wartet es auf die E-Mail', (t) async {
+    final a = await zeigen(t, a: Attrappe(karte: true));
+    await zuPcs(t);
+    await t.tap(find.text('Saal-PC').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Als VM wiederherstellen'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(CheckboxListTile));
+    await t.pump();
+    await t.tap(imDialog('Wiederherstellen'));
+    await t.pumpAndSettle();
+    expect(a.anfragen.firstWhere((r) => r.pfad.endsWith('/wiederherstellen')).koerper, {'umstellen': false});
+    expect(find.text('Bestätigung per E-Mail nötig'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Auf virtio umstellen: nur bei SATA, fragt nach, schickt die VM-Nummer', (t) async {
+    final a = await zeigen(t);
+    await zuPcs(t);
+    await t.tap(find.text('Saal-PC').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auf virtio umstellen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('VM 9004 auf virtio umstellen?'), findsOneWidget);
+    await t.tap(imDialog('Umstellen'));
+    await t.pumpAndSettle();
+    expect(a.anfragen.firstWhere((r) => r.pfad.endsWith('/pcs/saal/umstellen')).koerper, {'vmid': 9004});
+    expect(find.textContaining('Umstellung auf virtio läuft (VM 9004'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Wiederherstellen und Umstellen nicht eingerichtet: kein Knopf', (t) async {
+    await zeigen(
+      t,
+      a: Attrappe(wiederherstellenFehlt: ['PVE_API_TOKEN'], umstellenFehlt: ['PVE_KNOTEN_ADRESSEN']),
+    );
+    await zuPcs(t);
+    await t.tap(find.text('Saal-PC').first);
+    await t.pumpAndSettle();
+    expect(find.text('Als VM wiederherstellen'), findsNothing);
+    expect(find.text('Auf virtio umstellen'), findsNothing);
     await ende(t);
   });
 

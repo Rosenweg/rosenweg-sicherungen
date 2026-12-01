@@ -103,6 +103,7 @@ class _PcsSeiteState extends State<PcsSeite> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Hinweis('Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}', art: HinweisArt.fehler),
               ),
+            AbbildBanner(_m.liste!.abbild),
             EinrichtungsHinweise(_m.liste!.hinweise),
             Text(
               'Sicherungen laufen im Bereich „${_m.liste!.ns}“ des Backup-Servers.${stand == null ? '' : ' Stand ${uhrzeit(stand)} Uhr.'}',
