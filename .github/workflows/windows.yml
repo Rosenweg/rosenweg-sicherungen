@@ -64,6 +64,8 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           flutter config --no-analytics --enable-windows-desktop >/dev/null
+          # Git-Abhaengigkeiten (rosenweg_basis) nie aus dem Cache des Runners: ein alter Pub-Cache loeste sie ohne Abhaengigkeiten auf ("Unable to satisfy pubspec.yaml using pubspec.lock")
+          rm -rf "${PUB_CACHE:-$LOCALAPPDATA/Pub/Cache}/git"
           flutter pub get --enforce-lockfile
           flutter build windows --release
 

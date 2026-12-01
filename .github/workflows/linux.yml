@@ -2,7 +2,7 @@
 # GitHub-Runner (ubuntu-latest) im Container debian:13, nie auf einem eigenen
 # Runner (oeffentliches Repo). Muster: rosenweg-vm .github/workflows/linux.yml.
 #
-# Systempakete (GTK-Header, libsecret) ueber apt-get, Flutter als feste
+# Systempakete (GTK-Header, libsecret, libayatana-appindicator3 fuer tray_manager) ueber apt-get, Flutter als feste
 # Version mit Pruefsumme (linux/paket/werkzeuge.env), zwischen Laeufen im
 # actions/cache. Das .deb baut derselbe Weg wie im Bau-Container
 # (linux/paket/bauen.sh --nur-paket aus dem Buendel dieses Laufs).
@@ -48,7 +48,7 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             ca-certificates clang cmake ninja-build pkg-config xz-utils curl unzip git zstd \
-            libgtk-3-dev liblzma-dev libstdc++-14-dev libsecret-1-dev libjsoncpp-dev \
+            libgtk-3-dev liblzma-dev libstdc++-14-dev libsecret-1-dev libayatana-appindicator3-dev libjsoncpp-dev \
             dpkg-dev binutils patchelf librsvg2-bin file lintian >/dev/null
 
       - uses: actions/checkout@v4
