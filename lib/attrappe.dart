@@ -12,6 +12,9 @@ class Attrappe implements Transport {
     this.vormerkenFehlt = const [],
     this.pbsFehlt = const [],
     this.pbsLesbar = true,
+    this.wiederherstellenFehlt = const [],
+    this.umstellenFehlt = const [],
+    this.abbildVeraltet = false,
   });
 
   final List<String> gruppen;
@@ -25,6 +28,11 @@ class Attrappe implements Transport {
   final List<String> vormerkenFehlt;
   final List<String> pbsFehlt;
   final bool pbsLesbar;
+  final List<String> wiederherstellenFehlt;
+  final List<String> umstellenFehlt;
+
+  /// Das Abbild auf dem Netzstart-Server ist aelter als main (Warnung vor dem Sichern).
+  final bool abbildVeraltet;
 
   final anfragen = <({String methode, String pfad, Object? koerper})>[];
 
@@ -36,6 +44,8 @@ class Attrappe implements Transport {
 
   late final List<Map<String, dynamic>> pcs = [
     _pc('buero-1', 'Büro-PC 1', mac: 'aa-bb-cc-00-00-01', ip: '10.0.0.21', standort: 'Büro 2. OG', haus: '9'),
+    // Windows-PC mit Rosenweg-Agent: der eine Knopf macht alles selbst
+    _pc('bibliothek', 'Bibliothek-PC', mac: 'aa-bb-cc-00-00-07', ip: '10.0.0.27', netzstart: true, vorbereiten: true, standort: 'Bibliothek'),
     _pc('werkstatt', 'Werkstatt-PC', eigen: true, vmid: 9002),
     _pc('kasse', 'Kasse-PC', mac: 'aa-bb-cc-00-00-03', ip: '10.0.0.23', vorgemerkt: true, auto: true, netzstart: true, standort: 'Kasse'),
     _pc(
@@ -84,6 +94,8 @@ class Attrappe implements Transport {
         'status': {'zustand': 'erfolg', 'snapshot': 'vm/9003/2026-12-01T09:00:00Z', 'promille': 1000},
       },
       letztePbs: {'zeit': _vor(const Duration(hours: 1)), 'groesse': 214000000000, 'pruefung': 'ok'},
+      vmid: 9003,
+      vm: {'vmid': 9003, 'name': 'saal', 'knoten': 'pve1', 'status': 'stopped', 'bus': 'sata', 'netz': 'vmbr0', 'machine': 'pc-q35-11.1'},
     ),
   ];
 
@@ -102,6 +114,8 @@ class Attrappe implements Transport {
     Map<String, dynamic>? lauf,
     Map<String, dynamic>? live,
     Map<String, dynamic>? letztePbs,
+    bool vorbereiten = false,
+    Map<String, dynamic>? vm,
   }) => {
     'id': id,
     'eigen': eigen,
@@ -122,13 +136,148 @@ class Attrappe implements Transport {
     'vorgemerkt': vorgemerkt,
     'lauf': lauf,
     'live': live,
-    'agent': <String, Object?>{'kann_netzstart': netzstart, 'netzstart': null},
+    'agent': <String, Object?>{
+      'kann_netzstart': netzstart,
+      'kann_vorbereiten': vorbereiten || netzstart,
+      'vorbereitung': {'zustand': 'offen', 'hinweise': <String>[]},
+      'netzstart': null,
+    },
     'letzte_pbs': letztePbs,
+    'ablauf': null,
+    'job': null,
+    'vm': vm,
   };
 
   Map<String, dynamic>? pc(String id) => pcs.where((p) => p['id'] == id).firstOrNull;
 
-  Map<String, dynamic> get _einr => {'vormerken': vormerkenFehlt, 'sichern': sichernFehlt, 'pbs': pbsFehlt, 'adressen': <String>[]};
+  Map<String, dynamic> get _einr => {
+    'vormerken': vormerkenFehlt,
+    'sichern': sichernFehlt,
+    'pbs': pbsFehlt,
+    'adressen': <String>[],
+    'wiederherstellen': wiederherstellenFehlt,
+    'umstellen': umstellenFehlt,
+  };
+
+  Map<String, dynamic> get _abbild => {
+    'version': {'sicherung_commit': 'a1b2c3d4e5f6', 'bau': _vor(const Duration(days: 3))},
+    'soll': {'sha': abbildVeraltet ? 'f6e5d4c3b2a1' : 'a1b2c3d4e5f6', 'titel': 'Sicherung: neues VM-Format'},
+    'bewertung': abbildVeraltet
+        ? {'stufe': 'warnung', 'veraltet': true, 'text': 'Das Abbild ist älter als der letzte Stand auf main – neu bauen und ausrollen.'}
+        : {'stufe': 'ok', 'veraltet': false, 'text': 'Das Abbild ist auf dem Stand von main.'},
+  };
+
+  // ── Der eine Knopf: ein Schritt je Abfrage der PC-Liste ──────────────
+  static const _schritte = [
+    ('vorbereiten', 'PC vorbereiten (Treiber, Gast-Agent)'),
+    ('pruefen', 'Prüfen (Secure Boot, BitLocker)'),
+    ('vormerken', 'Sicherung vormerken'),
+    ('netzstart', 'PC vom Netz starten'),
+    ('warten', 'Warten auf das Sicherungs-System'),
+    ('starten', 'Sicherung starten'),
+  ];
+  static const _meldungen = {
+    'vorbereiten': 'Der PC holt den Vorbereitungs-Befehl gleich ab (meist innert ein bis zwei Minuten) …',
+    'pruefen': 'Secure Boot und BitLocker werden geprüft …',
+    'vormerken': 'Der PC wird beim Netzstart-Server vorgemerkt …',
+    'netzstart': 'Der PC startet in etwa 2 Minuten neu und meldet sich dann im Sicherungs-System …',
+    'warten': 'Der PC startet neu und meldet sich gleich im Sicherungs-System …',
+    'starten': 'Die Sicherung wird gestartet …',
+  };
+  static const _meldungWartenManuell =
+      'Bitte jetzt den PC von Hand vom Netz starten: beim Einschalten das Startmenü öffnen (meist F12 oder Esc) und „Netzwerk“ bzw. „PXE“ wählen. Die Seite wartet, bis er sich meldet.';
+
+  /// Schrittliste wie die API (`schritte` in `ablauf`).
+  static List<Map<String, dynamic>> _liste(String schritt, String zustand, bool mitAgent, bool manuell) {
+    final idx = _schritte.indexWhere((x) => x.$1 == schritt);
+    return [
+      for (var i = 0; i < _schritte.length; i++)
+        {
+          'name': _schritte[i].$1,
+          'titel': _schritte[i].$1 == 'warten' && manuell ? 'Warten, bis der PC von Hand vom Netz gestartet wird' : _schritte[i].$2,
+          'zustand': (!mitAgent && i < 2) || (manuell && _schritte[i].$1 == 'netzstart')
+              ? 'uebersprungen'
+              : zustand == 'fertig'
+              ? 'fertig'
+              : i < idx
+              ? 'fertig'
+              : i == idx
+              ? (zustand == 'laeuft' ? 'laeuft' : zustand)
+              : 'offen',
+        },
+    ];
+  }
+
+  Map<String, dynamic> _ablauf(String schritt, String zustand, {required bool mitAgent, String? meldung, List<String> hinweise = const [], Object? lauf}) {
+    final manuell = !mitAgent;
+    return {
+      'id': 1,
+      'schritt': schritt,
+      'zustand': zustand,
+      'meldung': meldung ?? (schritt == 'warten' && manuell ? _meldungWartenManuell : _meldungen[schritt]),
+      'hinweise': hinweise,
+      'schritte': _liste(schritt, zustand, mitAgent, manuell),
+      'manuell': manuell,
+      'mit_agent': mitAgent,
+      'von': 'Test Person',
+      'gestartet_am': _vor(const Duration(minutes: 1)),
+      'aktualisiert_am': _vor(Duration.zero),
+      'beendet_am': zustand == 'laeuft' ? null : _vor(Duration.zero),
+      'lauf': lauf,
+    };
+  }
+
+  /// Fuehrt jeden laufenden Ablauf um einen Schritt weiter (je Abfrage der Liste).
+  /// Am Ende laeuft die Sicherung wie nach „POST …/start“.
+  void _nachfuehren() {
+    for (final p in pcs) {
+      final a = p['ablauf'];
+      if (a is Map && a['zustand'] == 'laeuft') {
+        final mitAgent = a['mit_agent'] == true;
+        var i = _schritte.indexWhere((x) => x.$1 == a['schritt']) + 1;
+        if (!mitAgent && i == 3) i = 4; // Netzstart von Hand: weiter mit „warten“
+        if (i >= _schritte.length) {
+          _sicherungLaeuft(p, 9010);
+          p['ablauf'] = _ablauf('starten', 'fertig', mitAgent: mitAgent, meldung: 'Die Sicherung läuft (VM 9010). Das dauert Stunden; der PC muss so lange an bleiben.', lauf: 9);
+        } else {
+          if (_schritte[i].$1 == 'vormerken') p['vorgemerkt'] = true;
+          p['ablauf'] = _ablauf(_schritte[i].$1, 'laeuft', mitAgent: mitAgent);
+        }
+      }
+      final v = (p['agent'] as Map)['vorbereitung'];
+      // Vorbereitung und Auftraege zeigen sich eine Abfrage lang als „laeuft“, dann sind sie fertig.
+      if (v is Map && v['zustand'] == 'wartet' && v['gesehen'] != true) {
+        v['gesehen'] = true;
+      } else if (v is Map && v['zustand'] == 'wartet') {
+        (p['agent'] as Map)['vorbereitung'] = {
+          'zustand': 'ok',
+          'text': 'Treiber und Gast-Agent sind eingespielt.',
+          'hinweise': <String>[],
+          'erledigt_am': _vor(Duration.zero),
+          'ergebnis': {'secure_boot': 'aus', 'bitlocker': 'aus', 'treiber': 'ok', 'gastagent': 'ok'},
+        };
+      }
+      final j = p['job'];
+      if (j is Map && j['zustand'] == 'laeuft' && j['gesehen'] != true) {
+        j['gesehen'] = true;
+      } else if (j is Map && j['zustand'] == 'laeuft') {
+        p['job'] = {...j, 'zustand': 'erfolg', 'text': 'Fertig.', 'beendet_am': _vor(Duration.zero)};
+      }
+    }
+  }
+
+  void _sicherungLaeuft(Map<String, dynamic> p, int vmid) {
+    p['lauf'] = {'id': 9, 'vmid': vmid, 'zustand': 'laeuft', 'beendet_am': null};
+    p['live'] = {
+      'erreichbar': true,
+      'status': {
+        'zustand': 'laeuft',
+        'schritt': {'nr': 1, 'zahl': 4, 'name': 'Platten lesen'},
+        'promille': 10,
+      },
+    };
+    p['vorgemerkt'] = false;
+  }
 
   List<Map<String, dynamic>> get _hilfe => [
     if (sichernFehlt.isNotEmpty)
@@ -235,7 +384,8 @@ class Attrappe implements Transport {
       case 'GET /api/sicherungen/pbs':
         return pbsLesbar ? _ok(_pbs) : _fehler(502, 'PBS nicht lesbar: connect ECONNREFUSED');
       case 'GET /api/sicherungen/pcs':
-        return _ok({'pcs': pcs, 'einrichtung': _einr, 'hilfe': _hilfe, 'vormerk_fehler': null, 'ns': 'Rosenweg9/pc'});
+        _nachfuehren();
+        return _ok({'pcs': pcs, 'einrichtung': _einr, 'hilfe': _hilfe, 'vormerk_fehler': null, 'ns': 'Rosenweg9/pc', 'abbild': _abbild});
       case 'POST /api/sicherungen/pcs':
         final name = '${k['name'] ?? ''}'.trim();
         if (name.isEmpty) return _fehler(400, 'Bitte einen Namen eintragen');
@@ -287,17 +437,61 @@ class Attrappe implements Transport {
           if (sichernFehlt.isNotEmpty) return _fehler(503, 'Sichern ist noch nicht eingerichtet: ${sichernFehlt.join(', ')}');
           final live = p['live'];
           if (live is! Map || live['erreichbar'] != true) return _fehler(409, 'Das Sicherungs-System antwortet nicht (Zeitüberschreitung)');
-          p['lauf'] = {'id': 9, 'vmid': 9010, 'zustand': 'laeuft', 'beendet_am': null};
-          p['live'] = {
-            'erreichbar': true,
-            'status': {
-              'zustand': 'laeuft',
-              'schritt': {'nr': 1, 'zahl': 4, 'name': 'Platten lesen'},
-              'promille': 10,
-            },
-          };
-          p['vorgemerkt'] = false;
+          _sicherungLaeuft(p, 9010);
           return _ok({'ok': true, 'lauf': 9, 'vmid': 9010, 'vormerkung': 'ausgetragen'});
+        case 'POST ablauf':
+          if (vormerkenFehlt.isNotEmpty) return _fehler(503, 'Vormerken ist noch nicht eingerichtet (${vormerkenFehlt.join(', ')}) – das kann die Technik einrichten.');
+          if (sichernFehlt.isNotEmpty) return _fehler(503, 'Sichern ist noch nicht eingerichtet (${sichernFehlt.join(', ')}) – das kann die Technik einrichten.');
+          if (p['mac'] == null) return _fehler(400, 'Keine MAC-Adresse bekannt – beim PC unter „⚙ Eintrag“ eintragen, dann nochmal.');
+          if ((p['lauf'] as Map?)?['beendet_am'] == null && p['lauf'] != null) return _fehler(409, 'Für diesen PC läuft schon eine Sicherung');
+          if ((p['ablauf'] as Map?)?['zustand'] == 'laeuft') {
+            return _fehler(409, 'Für diesen PC läuft schon ein Ablauf – bitte zuerst abbrechen oder warten, bis er fertig ist');
+          }
+          if (karte) return _wartet;
+          final mitAgent = (p['agent'] as Map)['kann_netzstart'] == true && p['eigen'] != true;
+          p['ablauf'] = _ablauf(mitAgent ? 'vorbereiten' : 'vormerken', 'laeuft', mitAgent: mitAgent);
+          if (!mitAgent) p['vorgemerkt'] = true;
+          return (status: 201, json: {'ok': true, 'ablauf': p['ablauf']});
+        case 'DELETE ablauf':
+          final a = p['ablauf'];
+          if (a is! Map || a['zustand'] != 'laeuft') return _fehler(404, 'Für diesen PC läuft kein Ablauf');
+          final mitAgent = a['mit_agent'] == true;
+          if (a['schritt'] == 'starten' || (a['schritt'] == 'warten' && mitAgent) || (a['schritt'] == 'netzstart')) {
+            return _fehler(409, 'Der PC wurde schon zum Netzstart aufgefordert – abbrechen geht jetzt nicht mehr. Bitte warten, bis er im Sicherungs-System ist.');
+          }
+          p['ablauf'] = _ablauf(a['schritt'] as String, 'abgebrochen', mitAgent: mitAgent, meldung: 'Abgebrochen von Test Person.');
+          p['vorgemerkt'] = false;
+          return _ok({'ok': true, 'ablauf': p['ablauf']});
+        case 'POST wiederherstellen':
+          if (wiederherstellenFehlt.isNotEmpty) return _fehler(503, 'Wiederherstellen ist noch nicht eingerichtet: ${wiederherstellenFehlt.join(', ')}');
+          if (karte) return _wartet;
+          p['job'] = {
+            'art': 'wiederherstellen',
+            'vmid': 9100,
+            'knoten': 'pve1',
+            'zustand': 'laeuft',
+            'schritt': 'restore',
+            'text': 'Die Sicherung wird eingespielt …',
+            'hinweise': <String>[],
+            'gestartet_am': _vor(Duration.zero),
+            'beendet_am': null,
+          };
+          return _ok({'ok': true, 'job': 1, 'vmid': 9100, 'knoten': 'pve1', 'umstellen': k['umstellen'] != false});
+        case 'POST umstellen':
+          if (umstellenFehlt.isNotEmpty) return _fehler(503, 'Umstellen auf virtio ist noch nicht eingerichtet: ${umstellenFehlt.join(', ')}');
+          if (karte) return _wartet;
+          p['job'] = {
+            'art': 'umstellen',
+            'vmid': k['vmid'] ?? 9003,
+            'knoten': 'pve1',
+            'zustand': 'laeuft',
+            'schritt': 'umstellen',
+            'text': 'Windows startet mit dem neuen Treiber …',
+            'hinweise': <String>[],
+            'gestartet_am': _vor(Duration.zero),
+            'beendet_am': null,
+          };
+          return _ok({'ok': true, 'job': 2, 'vmid': k['vmid'] ?? 9003, 'knoten': 'pve1'});
         case 'POST neustart':
         case 'POST ausschalten':
           if (sichernFehlt.isNotEmpty) return _fehler(503, 'Der Wartungsschlüssel fehlt auf dem Server – das kann die Technik einrichten');
@@ -311,6 +505,10 @@ class Attrappe implements Transport {
     if (methode == 'POST' && t.length == 7 && t[2] == 'stations' && t[6] == 'befehle') {
       final p = pc(Uri.decodeComponent(t[5]));
       if (p == null) return _fehler(404, 'Station nicht gefunden');
+      if (k['art'] == 'sicherung_vorbereiten') {
+        (p['agent'] as Map)['vorbereitung'] = {'zustand': 'wartet', 'hinweise': <String>[]};
+        return (status: 201, json: {'ok': true});
+      }
       (p['agent'] as Map)['netzstart'] = {
         'angelegt_am': _vor(Duration.zero),
         'gueltig_bis': _in(const Duration(minutes: 10)),

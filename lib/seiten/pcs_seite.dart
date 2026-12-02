@@ -24,6 +24,10 @@ class PcsSeite extends StatefulWidget {
 class _PcsSeiteState extends State<PcsSeite> {
   PcsModell get _m => widget.modell;
 
+  // Desktop (wie die Webseite): Suchfeld und Haken „nur vorgemerkte / laufende“
+  String _suche = '';
+  bool _nurAktive = false;
+
   late final _liste = ListenSteuerung<Pc>.lokal(
     alle: () async => _m.pcs,
     suchText: (p) => '${p.hostname} ${p.mac ?? ''} ${p.ip ?? ''} ${p.standort ?? ''} ${p.haus ?? ''}',
@@ -86,6 +90,132 @@ class _PcsSeiteState extends State<PcsSeite> {
             : const LadeAnzeige(text: 'PCs werden geladen …'),
       );
     }
+    return LayoutBuilder(
+      builder: (context, c) => Fensterklasse.ausBreite(c.maxWidth).istBreit ? _desktop(context) : _handy(context),
+    );
+  }
+
+  /// Desktop wie sicherungen.html: Hinweise, Abbild-Stand, Filterleiste, Tabelle mit allem je PC.
+  Widget _desktop(BuildContext context) {
+    final einr = _m.einrichtung;
+    final stand = _m.stand;
+    final q = _suche.trim().toLowerCase();
+    final alle = _m.pcs;
+    final sicht = [
+      for (final p in alle)
+        if ((q.isEmpty || [p.hostname, p.mac, p.ip, p.standort].any((v) => v != null && v.toLowerCase().contains(q))) &&
+            (!_nurAktive || pcStand(p).art.aktiv || p.imGang))
+          p,
+    ]..sort((a, b) {
+        // Wo etwas geschieht, steht oben.
+        final x = (pcStand(a).art.aktiv ? 0 : 1).compareTo(pcStand(b).art.aktiv ? 0 : 1);
+        return x != 0 ? x : a.hostname.toLowerCase().compareTo(b.hostname.toLowerCase());
+      });
+    final f = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_m.fehler != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: WarnKarte(art: HinweisArt.fehler, text: 'Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}'),
+                ),
+              EinrichtungsHinweise(_m.liste!.hinweise),
+              if (_m.abbild != null)
+                Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Beim PC auf „Sicherung starten“ klicken: es geht alles der Reihe nach (vorbereiten, prüfen, vormerken, vom Netz starten, sichern). '
+                  'Der PC startet dabei einmal neu. Die Sicherung dauert Stunden, der PC muss so lange an bleiben. '
+                  'Sie läuft im Bereich „${_m.liste!.ns}“ des Backup-Servers.${stand == null ? '' : ' Stand ${uhrzeit(stand)} Uhr.'}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: f.onSurfaceVariant),
+                ),
+              ),
+              FilterLeiste(
+                suche: _suche,
+                onSuche: (v) => setState(() => _suche = v),
+                suchHinweis: 'Rechner suchen …',
+                chips: const [FilterChipEintrag(id: 'aktiv', titel: 'nur vorgemerkte / laufende')],
+                gewaehlteChips: {if (_nurAktive) 'aktiv'},
+                onChip: (_) => setState(() => _nurAktive = !_nurAktive),
+                zaehler: '${sicht.length} von ${alle.length}',
+                onNeuLaden: _m.laden,
+                aktionen: [
+                  FilledButton.icon(
+                    onPressed: () => _bearbeiten(null),
+                    icon: const Icon(Icons.add),
+                    label: const Text('PC hinzufügen'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              RosenwegTabelle<Pc>(
+                eintraege: sicht,
+                leerText: 'Keine Rechner gefunden.',
+                leerSymbol: Icons.computer_outlined,
+                sortWert: {'name': (p) => p.hostname.toLowerCase()},
+                aktionen: (p) => [
+                  if (p.eigen)
+                    TabellenAktion(
+                      titel: 'PC-Eintrag löschen',
+                      symbol: Icons.delete_outline,
+                      gefaehrlich: true,
+                      aufruf: () => widget.aktionen.loeschen(context, p),
+                    ),
+                ],
+                spalten: [
+                  ListenSpalte(id: 'name', titel: 'Rechner', flex: 3, sortierbar: true, zelle: (c, p) => _NameZelle(pc: p)),
+                  ListenSpalte(id: 'adresse', titel: 'MAC / Adresse', flex: 2, zelle: (c, p) => _AdressZelle(pc: p)),
+                  ListenSpalte(
+                    id: 'stand',
+                    titel: 'Stand',
+                    flex: 6,
+                    zelle: (c, p) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: StandAnzeige(pc: p, aktionen: widget.aktionen, einrichtung: einr),
+                    ),
+                  ),
+                  ListenSpalte(
+                    id: 'aktion',
+                    titel: 'Aktion',
+                    breite: 230,
+                    rechts: true,
+                    zelle: (c, p) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: PcKnoepfe(pc: p, einrichtung: einr, aktionen: widget.aktionen, bearbeiten: () => _bearbeiten(p), senkrecht: true),
+                    ),
+                  ),
+                ],
+                kachel: (c, p) => _kachel(p),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kachel(Pc p) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _NameZelle(pc: p),
+        const SizedBox(height: 6),
+        StandAnzeige(pc: p, ausfuehrlich: false),
+        const SizedBox(height: 8),
+        PcKnoepfe(pc: p, einrichtung: _m.einrichtung, aktionen: widget.aktionen, bearbeiten: () => _bearbeiten(p), nurHaupt: true),
+      ],
+    ),
+  );
+
+  /// Handy: App-Layout (Karten), unveraendert.
+  Widget _handy(BuildContext context) {
     final einr = _m.einrichtung;
     final stand = _m.stand;
     return Scaffold(
@@ -104,6 +234,7 @@ class _PcsSeiteState extends State<PcsSeite> {
                 child: Hinweis('Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}', art: HinweisArt.fehler),
               ),
             EinrichtungsHinweise(_m.liste!.hinweise),
+            if (_m.abbild != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
             Text(
               'Sicherungen laufen im Bereich „${_m.liste!.ns}“ des Backup-Servers.${stand == null ? '' : ' Stand ${uhrzeit(stand)} Uhr.'}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -144,19 +275,7 @@ class _PcsSeiteState extends State<PcsSeite> {
             ),
           ),
         ],
-        kachel: (context, p) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _NameZelle(pc: p),
-              const SizedBox(height: 6),
-              StandAnzeige(pc: p, ausfuehrlich: false),
-              const SizedBox(height: 8),
-              PcKnoepfe(pc: p, einrichtung: einr, aktionen: widget.aktionen, bearbeiten: () => _bearbeiten(p), nurHaupt: true),
-            ],
-          ),
-        ),
+        kachel: (context, p) => _kachel(p),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _bearbeiten(null),
@@ -189,7 +308,7 @@ class _NameZelle extends StatelessWidget {
             Flexible(
               child: Text(pc.hostname, style: t.titleSmall, overflow: TextOverflow.ellipsis),
             ),
-            if (pc.eigen) ...[const SizedBox(width: 6), const Marke('eigener Eintrag', grau: true)],
+            if (pc.eigen) ...[const SizedBox(width: 6), const StatusSchild('eigener Eintrag')],
           ],
         ),
         if (rest.isNotEmpty) Text(rest, style: t.bodySmall?.copyWith(color: f.onSurfaceVariant)),

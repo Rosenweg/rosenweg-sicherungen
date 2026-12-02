@@ -66,7 +66,7 @@ class _PcSeiteState extends State<PcSeite> {
                         kind: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            StandAnzeige(pc: p),
+                            StandAnzeige(pc: p, aktionen: widget.aktionen, einrichtung: widget.modell.einrichtung),
                             const SizedBox(height: 12),
                             PcKnoepfe(
                               pc: p,

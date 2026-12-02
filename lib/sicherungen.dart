@@ -14,6 +14,8 @@ List<Map<String, dynamic>> _ml(Object? v) => [
     if (x is Map<String, dynamic>) x,
 ];
 
+String? _kurz(String? sha) => sha == null ? null : (sha.length > 8 ? sha.substring(0, 8) : sha);
+
 // ─── Backup-Server (PBS) ────────────────────────────────────────────────
 
 class PbsGruppe {
@@ -114,6 +116,46 @@ class PbsUebersicht {
   int? get belegtProzent => belegt != null && gesamt != null && gesamt! > 0 ? (belegt! / gesamt! * 100).round() : null;
 }
 
+// ─── Abbild (Sicherungs-System auf dem Netzstart-Server) ────────────────
+
+/// Stand der Sicherungs-Software in einem Abbild: Commit und Bauzeit.
+class AbbildVersion {
+  AbbildVersion.aus(Map<String, dynamic> j)
+    : commit = _s(j['sicherung_commit']) ?? _s(j['commit']),
+      bau = _d(j['bau']),
+      ungespeichert = j['ungespeichert'] == true;
+  final String? commit;
+  final DateTime? bau;
+  final bool ungespeichert;
+
+  /// „a1b2c3d4“ oder „?“
+  String get kurz => _kurz(commit) ?? '?';
+}
+
+/// Wie weit das Abbild hinter main liegt (die API rechnet, die App zeigt).
+class AbbildBewertung {
+  AbbildBewertung.aus(Map<String, dynamic> j)
+    : stufe = _s(j['stufe']) ?? 'unbekannt',
+      veraltet = j['veraltet'] == true,
+      text = _s(j['text']) ?? '';
+  final String stufe; // ok | warnung | unbekannt
+  final bool veraltet;
+  final String text;
+}
+
+/// Stand des Abbilds auf dem Netzstart-Server (CT 135) gegen den letzten Stand auf main.
+class AbbildStand {
+  AbbildStand.aus(Map<String, dynamic> j)
+    : version = j['version'] is Map<String, dynamic> ? AbbildVersion.aus(j['version'] as Map<String, dynamic>) : null,
+      sollKurz = _kurz(_s(_m(j['soll'])['sha'])),
+      sollTitel = _s(_m(j['soll'])['titel']),
+      bewertung = AbbildBewertung.aus(_m(j['bewertung']));
+  final AbbildVersion? version;
+  final String? sollKurz;
+  final String? sollTitel;
+  final AbbildBewertung bewertung;
+}
+
 // ─── PCs ────────────────────────────────────────────────────────────────
 
 /// Stand im Sicherungs-System, wie ihn der PC selbst meldet.
@@ -127,7 +169,8 @@ class LiveStatus {
       schrittZahl = _i(_m(j['schritt'])['zahl']),
       schrittName = _s(_m(j['schritt'])['name']),
       promille = _i(j['promille']),
-      restSekunden = _i(j['rest_s']);
+      restSekunden = _i(j['rest_s']),
+      abbild = j['abbild'] is Map<String, dynamic> ? AbbildVersion.aus(j['abbild'] as Map<String, dynamic>) : null;
   final String zustand; // wartet | laeuft | erfolg | nicht_in_ordnung | fehler
   final List<Platte> platten;
   final String? snapshot;
@@ -137,6 +180,9 @@ class LiveStatus {
   final String? schrittName;
   final int? promille;
   final int? restSekunden;
+
+  /// Das Abbild, in dem der PC laeuft (Stand der Sicherungs-Software).
+  final AbbildVersion? abbild;
   double? get anteil => promille == null ? null : (promille! / 1000).clamp(0, 1).toDouble();
 }
 
@@ -205,8 +251,12 @@ class Netzstart {
 class PcAgent {
   PcAgent.aus(Map<String, dynamic> j)
     : kannNetzstart = j['kann_netzstart'] == true,
+      kannVorbereiten = j['kann_vorbereiten'] == true,
+      vorbereitung = j['vorbereitung'] is Map<String, dynamic> ? Vorbereitung.aus(j['vorbereitung'] as Map<String, dynamic>) : null,
       netzstart = j['netzstart'] is Map<String, dynamic> ? Netzstart.aus(j['netzstart'] as Map<String, dynamic>) : null;
   final bool kannNetzstart;
+  final bool kannVorbereiten;
+  final Vorbereitung? vorbereitung;
   final Netzstart? netzstart;
 }
 
@@ -215,6 +265,127 @@ class LetztePbs {
   final DateTime? zeit;
   final int? groesse;
   final bool geprueft;
+}
+
+/// Ein Schritt der Liste „Sicherung starten“ (fertig fuer die Anzeige).
+class AblaufSchritt {
+  AblaufSchritt.aus(Map<String, dynamic> j) : name = _s(j['name']) ?? '', titel = _s(j['titel']) ?? '', zustand = _s(j['zustand']) ?? 'offen';
+  final String name;
+  final String titel;
+
+  /// offen | laeuft | fertig | fehler | abgebrochen | uebersprungen
+  final String zustand;
+}
+
+/// Der Ein-Knopf-Ablauf eines PCs (POST/DELETE /pcs/:id/ablauf, `ablauf` in GET /pcs):
+/// der letzte Ablauf, laufend oder vor weniger als 24 Stunden beendet.
+class PcAblauf {
+  PcAblauf.aus(Map<String, dynamic> j)
+    : id = _i(j['id']) ?? 0,
+      schritt = _s(j['schritt']) ?? '',
+      zustand = _s(j['zustand']) ?? 'laeuft',
+      meldung = _s(j['meldung']),
+      hinweise = _sl(j['hinweise']),
+      schritte = [for (final x in _ml(j['schritte'])) AblaufSchritt.aus(x)],
+      manuell = j['manuell'] == true,
+      mitAgent = j['mit_agent'] == true,
+      von = _s(j['von']),
+      gestartetAm = _d(j['gestartet_am']),
+      beendetAm = _d(j['beendet_am']),
+      lauf = _i(j['lauf']);
+  final int id;
+
+  /// vorbereiten | pruefen | vormerken | netzstart | warten | starten
+  final String schritt;
+
+  /// laeuft | fertig | fehler | abgebrochen
+  final String zustand;
+  final String? meldung;
+  final List<String> hinweise;
+  final List<AblaufSchritt> schritte;
+  final bool manuell;
+  final bool mitAgent;
+  final String? von;
+  final DateTime? gestartetAm;
+  final DateTime? beendetAm;
+  final int? lauf;
+
+  bool get laeuft => zustand == 'laeuft';
+
+  /// Wie auf der Webseite: nur solange der letzte Schritt nicht laeuft (danach geht nichts mehr).
+  bool get kannAbbrechen => laeuft && schritt != 'starten';
+}
+
+class VorbereitungsErgebnis {
+  VorbereitungsErgebnis.aus(Map<String, dynamic> j)
+    : secureBoot = _s(j['secure_boot']) ?? '?',
+      bitlocker = _s(j['bitlocker']) ?? '?',
+      treiber = _s(j['treiber']) ?? '?',
+      gastagent = _s(j['gastagent']) ?? '?';
+  final String secureBoot;
+  final String bitlocker;
+  final String treiber;
+  final String gastagent;
+}
+
+/// Ergebnis des Agent-Befehls „Fuer Sicherung vorbereiten“.
+class Vorbereitung {
+  Vorbereitung.aus(Map<String, dynamic> j)
+    : zustand = _s(j['zustand']) ?? 'offen',
+      text = _s(j['text']),
+      hinweise = _sl(j['hinweise']),
+      ergebnis = j['ergebnis'] is Map<String, dynamic> ? VorbereitungsErgebnis.aus(j['ergebnis'] as Map<String, dynamic>) : null,
+      erledigtAm = _d(j['erledigt_am']);
+
+  /// ok | warnung | fehler | wartet | offen
+  final String zustand;
+  final String? text;
+  final List<String> hinweise;
+  final VorbereitungsErgebnis? ergebnis;
+  final DateTime? erledigtAm;
+}
+
+/// Wiederherstellung oder Umstellung auf virtio (`job` in GET /pcs).
+class PcJob {
+  PcJob.aus(Map<String, dynamic> j)
+    : art = _s(j['art']) ?? '',
+      vmid = _i(j['vmid']),
+      knoten = _s(j['knoten']),
+      zustand = _s(j['zustand']) ?? '',
+      text = _s(j['text']),
+      hinweise = _sl(j['hinweise']),
+      gestartetAm = _d(j['gestartet_am']),
+      beendetAm = _d(j['beendet_am']);
+  final String art; // wiederherstellen | umstellen
+  final int? vmid;
+  final String? knoten;
+  final String zustand; // laeuft | erfolg | fehler
+  final String? text;
+  final List<String> hinweise;
+  final DateTime? gestartetAm;
+  final DateTime? beendetAm;
+
+  bool get laeuft => zustand == 'laeuft';
+  String get artText => art == 'umstellen' ? 'Umstellung auf virtio' : 'Wiederherstellung';
+}
+
+/// Die VM dieses PCs im Cluster (`vm` in GET /pcs).
+class PcVm {
+  PcVm.aus(Map<String, dynamic> j)
+    : vmid = _i(j['vmid']) ?? 0,
+      name = _s(j['name']),
+      knoten = _s(j['knoten']) ?? '?',
+      status = _s(j['status']) ?? '?',
+      bus = _s(j['bus']),
+      netz = _s(j['netz']),
+      machine = _s(j['machine']);
+  final int vmid;
+  final String? name;
+  final String knoten;
+  final String status;
+  final String? bus; // sata | scsi | virtio
+  final String? netz;
+  final String? machine;
 }
 
 class Pc {
@@ -240,7 +411,11 @@ class Pc {
       lauf = j['lauf'] is Map<String, dynamic> ? PcLauf.aus(j['lauf'] as Map<String, dynamic>) : null,
       live = j['live'] is Map<String, dynamic> ? PcLive.aus(j['live'] as Map<String, dynamic>) : null,
       agent = j['agent'] is Map<String, dynamic> ? PcAgent.aus(j['agent'] as Map<String, dynamic>) : null,
-      letztePbs = j['letzte_pbs'] is Map<String, dynamic> ? LetztePbs.aus(j['letzte_pbs'] as Map<String, dynamic>) : null;
+      letztePbs = j['letzte_pbs'] is Map<String, dynamic> ? LetztePbs.aus(j['letzte_pbs'] as Map<String, dynamic>) : null,
+      ablauf = j['ablauf'] is Map<String, dynamic> ? PcAblauf.aus(j['ablauf'] as Map<String, dynamic>) : null,
+      job = j['job'] is Map<String, dynamic> ? PcJob.aus(j['job'] as Map<String, dynamic>) : null,
+      vm = j['vm'] is Map<String, dynamic> ? PcVm.aus(j['vm'] as Map<String, dynamic>) : null,
+      liveAbbild = j['live_abbild'] is Map<String, dynamic> ? AbbildBewertung.aus(j['live_abbild'] as Map<String, dynamic>) : null;
 
   final String id;
   final bool eigen;
@@ -264,6 +439,25 @@ class Pc {
   final PcLive? live;
   final PcAgent? agent;
   final LetztePbs? letztePbs;
+
+  /// „Sicherung starten“ in einem Zug (null: es gibt keinen).
+  final PcAblauf? ablauf;
+
+  /// Letzte Wiederherstellung oder Umstellung auf virtio.
+  final PcJob? job;
+
+  /// Die VM im Cluster (wiederhergestellt oder die Nummer der Sicherung).
+  final PcVm? vm;
+
+  /// Das Abbild, in dem der PC gerade laeuft, gegen main (nur wenn er erreichbar ist).
+  final AbbildBewertung? liveAbbild;
+
+  bool get ablaufLaeuft => ablauf?.laeuft ?? false;
+  bool get jobLaeuft => job?.laeuft ?? false;
+  bool get vorbereitungWartet => agent?.vorbereitung?.zustand == 'wartet';
+
+  /// Es geschieht etwas, das die Seite im 5-Sekunden-Takt verfolgen soll.
+  bool get imGang => ablaufLaeuft || jobLaeuft || vorbereitungWartet;
 
   String get macAnzeige => mac == null ? '' : mac!.replaceAll('-', ':');
   bool get kannNetzstart => agent?.kannNetzstart ?? false;
@@ -329,14 +523,29 @@ class Einrichtung {
     : vormerken = _sl(j['vormerken']),
       sichern = _sl(j['sichern']),
       pbs = _sl(j['pbs']),
-      adressen = _sl(j['adressen']);
-  const Einrichtung.leer() : vormerken = const [], sichern = const [], pbs = const [], adressen = const [];
+      adressen = _sl(j['adressen']),
+      wiederherstellen = _sl(j['wiederherstellen']),
+      umstellen = _sl(j['umstellen']);
+  const Einrichtung.leer()
+    : vormerken = const [],
+      sichern = const [],
+      pbs = const [],
+      adressen = const [],
+      wiederherstellen = const [],
+      umstellen = const [];
   final List<String> vormerken;
   final List<String> sichern;
   final List<String> pbs;
   final List<String> adressen;
+  final List<String> wiederherstellen;
+  final List<String> umstellen;
   bool get kannVormerken => vormerken.isEmpty;
   bool get kannSichern => sichern.isEmpty;
+
+  /// Wie auf der Webseite: der eine Knopf braucht Vormerken und Sichern.
+  bool get kannAblauf => kannVormerken && kannSichern;
+  bool get kannWiederherstellen => wiederherstellen.isEmpty;
+  bool get kannUmstellen => umstellen.isEmpty;
 }
 
 /// Hinweis zur fehlenden Einrichtung: was geht nicht, was fehlt, wer richtet es ein.
@@ -360,8 +569,12 @@ class PcListe {
           : const Einrichtung.leer(),
       hinweise = [for (final h in _ml(j['hilfe'])) EinrichtungsHinweis.aus(h)],
       ns = _s(j['ns']) ?? 'Rosenweg9/pc',
+      abbild = j['abbild'] is Map<String, dynamic> ? AbbildStand.aus(j['abbild'] as Map<String, dynamic>) : null,
       vormerkFehler = _s(j['vormerk_fehler']);
   final List<Pc> pcs;
+
+  /// Stand des Abbilds auf dem Netzstart-Server (null: nicht gemeldet).
+  final AbbildStand? abbild;
   final Einrichtung einrichtung;
   final List<EinrichtungsHinweis> hinweise;
   final String ns;
@@ -374,6 +587,17 @@ class StartErgebnis {
       vormerkungAusgetragen = j is Map && j['vormerkung'] == 'ausgetragen';
   final int? vmid;
   final bool vormerkungAusgetragen;
+}
+
+/// Antwort auf „Als VM wiederherstellen“ und „Auf virtio umstellen“.
+class VmAuftrag {
+  VmAuftrag.aus(Object? j)
+    : vmid = j is Map ? _i(j['vmid']) : null,
+      knoten = j is Map ? _s(j['knoten']) : null,
+      umstellen = j is Map && j['umstellen'] == true;
+  final int? vmid;
+  final String? knoten;
+  final bool umstellen;
 }
 
 /// Alle Aufrufe der App. Heikle Aktionen (PC neu starten, ausschalten, Eintrag
@@ -403,6 +627,22 @@ class SicherungenApi {
   /// [auto]: „danach automatisch sichern“ (die API meint ohne Angabe: ja).
   Future<void> vormerken(String id, {required bool auto}) => api.post('/api/sicherungen/pcs/${_p(id)}/vormerkung', {'auto': auto});
   Future<void> vormerkungEntfernen(String id) => api.delete('/api/sicherungen/pcs/${_p(id)}/vormerkung');
+  /// Der eine Knopf: alles der Reihe nach (vorbereiten, pruefen, vormerken, Netzstart, warten, starten).
+  /// Mit der Karte: 202 → [BestaetigungPerEmail].
+  Future<void> ablaufStarten(String id) => api.post('/api/sicherungen/pcs/${_p(id)}/ablauf', {});
+  Future<void> ablaufAbbrechen(String id) => api.delete('/api/sicherungen/pcs/${_p(id)}/ablauf');
+
+  /// „Fuer Sicherung vorbereiten“: Treiber und Gast-Agent einspielen, Secure Boot und BitLocker melden.
+  Future<void> vorbereiten(String id) =>
+      api.post('/api/stations/v2/admin/${_p(id)}/befehle', {'art': 'sicherung_vorbereiten', 'parameter': <String, dynamic>{}});
+
+  /// Neueste Sicherung als VM im Cluster wiederherstellen, auf Wunsch danach auf virtio umstellen.
+  Future<VmAuftrag> wiederherstellen(String id, {required bool umstellen}) async =>
+      VmAuftrag.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/wiederherstellen', {'umstellen': umstellen}));
+
+  Future<VmAuftrag> umstellen(String id, {int? vmid}) async =>
+      VmAuftrag.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/umstellen', {'vmid': ?vmid}));
+
   Future<StartErgebnis> starten(String id) async => StartErgebnis.aus(await api.post('/api/sicherungen/pcs/${_p(id)}/start', {}));
   Future<void> neustarten(String id) => api.post('/api/sicherungen/pcs/${_p(id)}/neustart', {});
   Future<void> ausschalten(String id) => api.post('/api/sicherungen/pcs/${_p(id)}/ausschalten', {});

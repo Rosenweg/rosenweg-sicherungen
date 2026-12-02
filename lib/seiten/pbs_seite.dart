@@ -61,9 +61,9 @@ class _PbsSeiteState extends State<PbsSeite> {
   }
 
   Widget _marke(PbsGruppe g) => switch (g.pruefung) {
-    'ok' => const Marke('geprüft', art: HinweisArt.gut),
-    'fehler' => const Marke('Prüfung fehlgeschlagen', art: HinweisArt.fehler),
-    _ => const Marke('nicht geprüft', grau: true),
+    'ok' => const StatusSchild('geprüft', art: StatusArt.gut),
+    'fehler' => const StatusSchild('Prüfung fehlgeschlagen', art: StatusArt.schlecht),
+    _ => const StatusSchild('nicht geprüft'),
   };
 
   Widget _kopf(BuildContext context) {
@@ -151,7 +151,7 @@ class _PbsSeiteState extends State<PbsSeite> {
               Text(e.gruppe.kennung, style: t.titleSmall),
               if (e.gruppe.anzeigeName.isNotEmpty) Text(e.gruppe.anzeigeName, style: t.bodySmall?.copyWith(color: f.onSurfaceVariant)),
               if (e.gruppe.imCluster == false)
-                const Padding(padding: EdgeInsets.only(top: 2), child: Marke('nicht mehr im Cluster', grau: true)),
+                const Padding(padding: EdgeInsets.only(top: 2), child: StatusSchild('nicht mehr im Cluster')),
             ],
           ),
         ),
@@ -168,7 +168,7 @@ class _PbsSeiteState extends State<PbsSeite> {
               if (e.gruppe.warnung != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Marke(e.gruppe.warnung!, art: HinweisArt.warnung),
+                  child: StatusSchild(e.gruppe.warnung!, art: StatusArt.warn),
                 ),
             ],
           ),
@@ -194,7 +194,7 @@ class _PbsSeiteState extends State<PbsSeite> {
               if (g.warnung != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Marke(g.warnung!, art: HinweisArt.warnung),
+                  child: StatusSchild(g.warnung!, art: StatusArt.warn),
                 ),
             ],
           ),
