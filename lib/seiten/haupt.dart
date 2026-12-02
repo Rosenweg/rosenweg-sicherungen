@@ -13,8 +13,13 @@ import 'pcs_seite.dart';
 /// Computer links:
 ///
 ///  * Backup-Server: was dort liegt, mit Warnungen (nur lesend)
-///  * PCs: einen PC Schritt fuer Schritt sichern (vormerken, vom Netz starten,
-///    sichern, neu starten oder ausschalten), PCs eintragen, aendern, loeschen
+///  * PCs: ein Knopf „Sicherung starten“ macht alles der Reihe nach (vorbereiten,
+///    pruefen, vormerken, vom Netz starten, sichern); danach neu starten oder
+///    ausschalten; PCs eintragen, aendern, loeschen; die Einzelschritte
+///    eingeklappt unter „Technik“; VM wiederherstellen / auf virtio umstellen
+///
+/// Am Computer (ab 840 px) wie die Webseite: Kopf ohne Querlinks, Reiter,
+/// Filterleiste und Tabelle. Auf dem Handy das App-Layout.
 ///
 /// Nur fuer Technik und Praesident (wie sicherungen.html). Auf geteilten
 /// Telefonen gibt es die App nicht (nicht im Katalog der geteilten Telefone).
@@ -75,14 +80,37 @@ class _HauptState extends State<Haupt> {
             ),
           );
         }
+        final logo = Padding(
+          padding: const EdgeInsets.all(10),
+          child: FarbLogo(sitzung: s, klein: true),
+        );
+        // Desktop (ab 840 px) wie die Webseite: Kopf ohne Querlinks und die zwei
+        // Bereiche als Reiter. Handy: App-Layout mit Navigation unten.
+        if (Fensterklasse.von(context).istBreit) {
+          return RosenwegGeruest(
+            titel: Text(s.app.name),
+            logo: logo,
+            sitzung: s,
+            untertitel: 'Backup-Server prüfen und PCs als Plattenabbild sichern',
+            maxBreite: 1400,
+            inhalt: ReiterBereich(
+              seiten: [
+                ReiterSeite(
+                  reiter: const ReiterEintrag(id: 'pbs', titel: 'Backup-Server', symbol: Icons.dns_outlined),
+                  seite: (_) => PbsSeite(api: api),
+                ),
+                ReiterSeite(
+                  reiter: const ReiterEintrag(id: 'pc', titel: 'PCs', symbol: Icons.computer_outlined),
+                  seite: (_) => PcsSeite(modell: modell, aktionen: aktionen),
+                ),
+              ],
+            ),
+          );
+        }
         return RosenwegGeruest(
           titel: Text(s.app.name),
-          logo: Padding(
-            padding: const EdgeInsets.all(10),
-            child: FarbLogo(sitzung: s, klein: true),
-          ),
+          logo: logo,
           aktionen: [_Menue(sitzung: s)],
-          // breit genug fuer die Desktop-Tabelle der Basis (ab 840 px)
           maxBreite: 1400,
           ziele: [
             GeruestZiel(
@@ -117,7 +145,8 @@ class _Rahmen extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       child: FarbLogo(sitzung: sitzung, klein: true),
     ),
-    aktionen: [_Menue(sitzung: sitzung)],
+    aktionen: Fensterklasse.von(context).istBreit ? null : [_Menue(sitzung: sitzung)],
+    sitzung: sitzung,
     inhalt: kind,
   );
 }

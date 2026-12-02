@@ -180,3 +180,37 @@ String letztePbsText(Pc p) {
   if (b == null) return '';
   return 'Auf dem Backup-Server: ${datumZeit(b.zeit)}, ${groessenText(b.groesse)}, ${b.geprueft ? 'geprüft' : 'nicht geprüft'}';
 }
+
+/// „Stand a1b2c3d4, gebaut 01.12.26 14:05“ oder „Stand unbekannt (älteres Abbild)“.
+String abbildKurzText(AbbildVersion? v) =>
+    v == null ? 'Stand unbekannt (älteres Abbild)' : 'Stand ${v.kurz}, gebaut ${datumZeit(v.bau)}${v.ungespeichert ? ' (mit nicht committeten Änderungen)' : ''}';
+
+/// Titel des Kastens „Sicherung starten“ je Zustand des Ablaufs.
+String ablaufTitel(String zustand) => switch (zustand) {
+  'laeuft' => 'Sicherung wird vorbereitet und gestartet',
+  'fehler' => 'Das hat nicht geklappt',
+  'abgebrochen' => 'Abgebrochen',
+  'fertig' => 'Sicherung gestartet',
+  _ => zustand,
+};
+
+/// „Gestartet von Anna, 02.12.26 08:15“
+String ablaufWannText(PcAblauf a) => '${a.von == null ? 'Gestartet ' : 'Gestartet von ${a.von}, '}${datumZeit(a.gestartetAm)}';
+
+/// Vorbereitung („Fuer Sicherung vorbereiten“) in Worten.
+String vorbereitungTitel(String zustand) => switch (zustand) {
+  'ok' => 'vorbereitet',
+  'warnung' => 'vorbereitet, mit Hinweisen',
+  'fehler' => 'Vorbereitung fehlgeschlagen',
+  'wartet' => 'wird vorbereitet …',
+  _ => 'noch nicht vorbereitet',
+};
+
+/// „Secure Boot aus · BitLocker aus · Treiber ok · Gast-Agent ok“ (leer ohne Ergebnis).
+String vorbereitungErgebnisText(VorbereitungsErgebnis? r) =>
+    r == null ? '' : 'Secure Boot ${r.secureBoot} · BitLocker ${r.bitlocker} · Treiber ${r.treiber} · Gast-Agent ${r.gastagent}';
+
+/// Die VM im Cluster: „VM 9001 „pc“ auf pve1, gestoppt, Platten an sata, Netz vmbr0, pc-q35-11.1“.
+String vmText(PcVm v) =>
+    'VM ${v.vmid}${v.name == null || v.name!.isEmpty ? '' : ' „${v.name}“'} auf ${v.knoten}, ${v.status}'
+    '${v.bus == null ? '' : ', Platten an ${v.bus}'}${v.netz == null ? '' : ', Netz ${v.netz}'}${v.machine == null ? '' : ', ${v.machine}'}';

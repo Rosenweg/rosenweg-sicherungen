@@ -7,12 +7,20 @@ import 'sicherungen.dart';
 
 /// Der Stand aller PCs, geteilt von Liste und Einzelseite. Fragt selbst nach,
 /// solange jemand hinschaut ([beobachten]) und die App im Vordergrund ist:
-/// alle 10 Sekunden, solange bei einem PC etwas geschieht (vorgemerkt, bereit
-/// zum Sichern, laeuft, fertig), sonst jede Minute.
+/// alle 5 Sekunden, solange ein Ablauf „Sicherung starten“, eine Vorbereitung
+/// oder eine Wiederherstellung laeuft (wie die Webseite), alle 10 Sekunden,
+/// solange bei einem PC sonst etwas geschieht (vorgemerkt, bereit zum Sichern,
+/// laeuft, fertig), sonst jede Minute.
 class PcsModell extends ChangeNotifier with WidgetsBindingObserver {
-  PcsModell(this.api, {this.rasch = const Duration(seconds: 10), this.ruhig = const Duration(minutes: 1)});
+  PcsModell(
+    this.api, {
+    this.sehrRasch = const Duration(seconds: 5),
+    this.rasch = const Duration(seconds: 10),
+    this.ruhig = const Duration(minutes: 1),
+  });
 
   final SicherungenApi api;
+  final Duration sehrRasch;
   final Duration rasch;
   final Duration ruhig;
 
@@ -27,6 +35,7 @@ class PcsModell extends ChangeNotifier with WidgetsBindingObserver {
 
   PcListe? get liste => _liste;
   List<Pc> get pcs => _liste?.pcs ?? const [];
+  AbbildStand? get abbild => _liste?.abbild;
   Einrichtung get einrichtung => _liste?.einrichtung ?? const Einrichtung.leer();
   Object? get fehler => _fehler;
   bool get geladen => _liste != null;
@@ -40,6 +49,7 @@ class PcsModell extends ChangeNotifier with WidgetsBindingObserver {
   void nichtMehrNachsehen(String id) => _pruefen.remove(id);
 
   bool get _etwasGeschieht => pcs.any((p) => pcStand(p).art.aktiv);
+  bool get _ablaufImGang => pcs.any((p) => p.imGang);
 
   Future<void> laden() async {
     if (_laedt) return;
@@ -90,7 +100,7 @@ class PcsModell extends ChangeNotifier with WidgetsBindingObserver {
     _uhr?.cancel();
     _uhr = null;
     if (_weg || _beobachter == 0 || !_vordergrund) return;
-    _uhr = Timer(_etwasGeschieht ? rasch : ruhig, laden);
+    _uhr = Timer(_ablaufImGang ? sehrRasch : (_etwasGeschieht ? rasch : ruhig), laden);
   }
 
   @override
