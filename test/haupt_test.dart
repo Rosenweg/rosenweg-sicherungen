@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rosenweg_basis/rosenweg_basis.dart';
 import 'package:rosenweg_sicherungen/app.dart';
 import 'package:rosenweg_sicherungen/attrappe.dart';
+import 'package:rosenweg_sicherungen/seiten/bausteine.dart';
 import 'package:rosenweg_sicherungen/seiten/haupt.dart';
+import 'package:rosenweg_sicherungen/sicherungen.dart';
 
 void main() {
   setUpAll(() => Protokoll.nurKonsole = true);
@@ -183,13 +185,41 @@ void main() {
   testWidgets('Veraltetes Abbild: Warnkarte und Warnung vor dem Sichern', (t) async {
     await zeigen(t, a: Attrappe(abbildVeraltet: true));
     await zuPcs(t);
-    expect(find.text('Abbild auf dem Netzstart-Server (CT 135)'), findsOneWidget);
+    expect(find.text('Abbild auf dem Netzstart-Server: veraltet'), findsOneWidget);
     expect(find.textContaining('älter als der letzte Stand auf main'), findsOneWidget);
+    await t.tap(find.text('Abbild auf dem Netzstart-Server: veraltet'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('älter als der letzte Stand auf main'), findsNothing, reason: 'eingeklappt');
     await oeffnen(t, 'Bibliothek-PC');
     await t.tap(knopf('Sicherung starten'));
     await t.pumpAndSettle();
     expect(find.textContaining('Achtung: Das Abbild auf dem Netzstart-Server ist älter'), findsOneWidget);
     await ende(t);
+  });
+
+  testWidgets('Aktuelles Abbild: eine Zeile, Einzelheiten erst nach Antippen', (t) async {
+    await zeigen(t);
+    await zuPcs(t);
+    expect(find.textContaining('letzter Stand von sicherung/'), findsNothing);
+    await t.tap(find.text('Abbild auf dem Netzstart-Server: aktuell'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('letzter Stand von sicherung/'), findsOneWidget);
+    await ende(t);
+  });
+
+  testWidgets('Fortschritt: Balken, Dauer und Warnung; ohne „nicht vorgemerkt“ daneben', (t) async {
+    final pc = Pc.aus({
+      'id': 'x', 'hostname': 'X', 'mac': 'aa-bb-cc-dd-ee-ff',
+      'ablauf': {
+        'zustand': 'laeuft', 'schritt': 'vorbereiten',
+        'fortschritt': {'anteil': 0, 'text': 'Schritt 1 von 6 · seit 9 Min.', 'warnung': 'steckt vielleicht fest'},
+      },
+    });
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StandAnzeige(pc: pc, ausfuehrlich: false))));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Schritt 1 von 6 · seit 9 Min.'), findsOneWidget);
+    expect(find.textContaining('steckt vielleicht fest'), findsOneWidget);
+    expect(find.text('nicht vorgemerkt'), findsNothing);
   });
 
   testWidgets('Technik: eingeklappt; Vormerken mit „danach automatisch sichern“ (Vorgabe an)', (t) async {
@@ -430,8 +460,7 @@ void main() {
     expect(find.byType(FilterLeiste), findsOneWidget);
     expect(find.text('PC hinzufügen'), findsOneWidget);
     expect(find.text('7 von 7'), findsOneWidget);
-    expect(find.text('Abbild auf dem Netzstart-Server (CT 135)'), findsOneWidget);
-    expect(find.byType(WarnKarte), findsWidgets);
+    expect(find.text('Abbild auf dem Netzstart-Server: aktuell'), findsOneWidget);
     expect(find.byType(StatusSchild), findsWidgets);
     await ende(t);
   });

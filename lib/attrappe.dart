@@ -224,6 +224,13 @@ class Attrappe implements Transport {
       'aktualisiert_am': _vor(Duration.zero),
       'beendet_am': zustand == 'laeuft' ? null : _vor(Duration.zero),
       'lauf': lauf,
+      'fortschritt': zustand != 'laeuft'
+          ? null
+          : {
+              'anteil': _schritte.indexWhere((x) => x.$1 == schritt) / _schritte.length,
+              'text': 'Schritt ${_schritte.indexWhere((x) => x.$1 == schritt) + 1} von ${_schritte.length} · seit 9 Min.',
+              'warnung': schritt == 'vorbereiten' ? 'Dauert länger als üblich und steckt vielleicht fest.' : null,
+            },
     };
   }
 

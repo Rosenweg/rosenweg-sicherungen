@@ -207,7 +207,8 @@ class PcLauf {
       grund = _s(j['grund']),
       snapshot = _s(j['snapshot']),
       beendetAm = _d(j['beendet_am']),
-      aktion = _s(j['aktion']);
+      aktion = _s(j['aktion']),
+      fortschritt = PcFortschritt.lesen(j['fortschritt']);
   final int id;
   final int? vmid;
   final String zustand; // laeuft | erfolg | nicht_in_ordnung | fehler | verloren
@@ -216,6 +217,7 @@ class PcLauf {
   final String? snapshot;
   final DateTime? beendetAm;
   final String? aktion;
+  final PcFortschritt? fortschritt;
   bool get aktiv => beendetAm == null;
 }
 
@@ -267,6 +269,20 @@ class LetztePbs {
   final bool geprueft;
 }
 
+/// Geht es voran? Der Server rechnet: erledigter Anteil, Dauer, und eine
+/// Warnung, wenn es laenger als ueblich dauert (null = alles im Rahmen).
+class PcFortschritt {
+  PcFortschritt.aus(Map<String, dynamic> j)
+    : anteil = j['anteil'] is num ? (j['anteil'] as num).toDouble().clamp(0, 1).toDouble() : null,
+      text = _s(j['text']) ?? '',
+      warnung = _s(j['warnung']);
+  final double? anteil;
+  final String text;
+  final String? warnung;
+
+  static PcFortschritt? lesen(Object? j) => j is Map<String, dynamic> ? PcFortschritt.aus(j) : null;
+}
+
 /// Ein Schritt der Liste „Sicherung starten“ (fertig fuer die Anzeige).
 class AblaufSchritt {
   AblaufSchritt.aus(Map<String, dynamic> j) : name = _s(j['name']) ?? '', titel = _s(j['titel']) ?? '', zustand = _s(j['zustand']) ?? 'offen';
@@ -292,7 +308,8 @@ class PcAblauf {
       von = _s(j['von']),
       gestartetAm = _d(j['gestartet_am']),
       beendetAm = _d(j['beendet_am']),
-      lauf = _i(j['lauf']);
+      lauf = _i(j['lauf']),
+      fortschritt = PcFortschritt.lesen(j['fortschritt']);
   final int id;
 
   /// vorbereiten | pruefen | vormerken | netzstart | warten | starten
@@ -309,6 +326,7 @@ class PcAblauf {
   final DateTime? gestartetAm;
   final DateTime? beendetAm;
   final int? lauf;
+  final PcFortschritt? fortschritt;
 
   bool get laeuft => zustand == 'laeuft';
 
