@@ -10,6 +10,9 @@ import 'bausteine.dart';
 import 'pc_bearbeiten.dart';
 import 'pc_seite.dart';
 
+/// Geschieht bei diesem PC gerade etwas (auch: Ablauf „Sicherung starten“ läuft)?
+bool _geschieht(Pc p) => pcStand(p).art.aktiv || p.imGang;
+
 /// Die PCs: Handy als Karten, Desktop als Tabelle (RosenwegListe der Basis).
 /// Fragt alle 10 Sekunden nach, solange etwas geschieht und die Seite zu sehen ist.
 class PcsSeite extends StatefulWidget {
@@ -33,12 +36,12 @@ class _PcsSeiteState extends State<PcsSeite> {
     suchText: (p) => '${p.hostname} ${p.mac ?? ''} ${p.ip ?? ''} ${p.standort ?? ''} ${p.haus ?? ''}',
     schluessel: (p) => p.id,
     sortierung: const ListenSortierung('stand'),
-    filter: [ListenFilter(id: 'aktiv', titel: 'Nur wo etwas geschieht', passt: (p) => pcStand(p).art.aktiv)],
+    filter: [ListenFilter(id: 'aktiv', titel: 'Nur wo etwas geschieht', passt: _geschieht)],
     sortierer: {
       'name': (a, b) => a.hostname.toLowerCase().compareTo(b.hostname.toLowerCase()),
       // Wo etwas geschieht, steht oben.
       'stand': (a, b) {
-        final x = (pcStand(a).art.aktiv ? 0 : 1).compareTo(pcStand(b).art.aktiv ? 0 : 1);
+        final x = (_geschieht(a) ? 0 : 1).compareTo(_geschieht(b) ? 0 : 1);
         return x != 0 ? x : a.hostname.toLowerCase().compareTo(b.hostname.toLowerCase());
       },
     },
@@ -90,9 +93,7 @@ class _PcsSeiteState extends State<PcsSeite> {
             : const LadeAnzeige(text: 'PCs werden geladen …'),
       );
     }
-    return LayoutBuilder(
-      builder: (context, c) => Fensterklasse.ausBreite(c.maxWidth).istBreit ? _desktop(context) : _handy(context),
-    );
+    return LayoutBuilder(builder: (context, c) => Fensterklasse.ausBreite(c.maxWidth).istBreit ? _desktop(context) : _handy(context));
   }
 
   /// Desktop wie sicherungen.html: Hinweise, Abbild-Stand, Filterleiste, Tabelle mit allem je PC.
@@ -101,16 +102,17 @@ class _PcsSeiteState extends State<PcsSeite> {
     final stand = _m.stand;
     final q = _suche.trim().toLowerCase();
     final alle = _m.pcs;
-    final sicht = [
-      for (final p in alle)
-        if ((q.isEmpty || [p.hostname, p.mac, p.ip, p.standort].any((v) => v != null && v.toLowerCase().contains(q))) &&
-            (!_nurAktive || pcStand(p).art.aktiv || p.imGang))
-          p,
-    ]..sort((a, b) {
-        // Wo etwas geschieht, steht oben.
-        final x = (pcStand(a).art.aktiv ? 0 : 1).compareTo(pcStand(b).art.aktiv ? 0 : 1);
-        return x != 0 ? x : a.hostname.toLowerCase().compareTo(b.hostname.toLowerCase());
-      });
+    final sicht =
+        [
+          for (final p in alle)
+            if ((q.isEmpty || [p.hostname, p.mac, p.ip, p.standort].any((v) => v != null && v.toLowerCase().contains(q))) &&
+                (!_nurAktive || _geschieht(p)))
+              p,
+        ]..sort((a, b) {
+          // Wo etwas geschieht, steht oben.
+          final x = (_geschieht(a) ? 0 : 1).compareTo(_geschieht(b) ? 0 : 1);
+          return x != 0 ? x : a.hostname.toLowerCase().compareTo(b.hostname.toLowerCase());
+        });
     final f = Theme.of(context).colorScheme;
     return Scaffold(
       body: SingleChildScrollView(
@@ -125,8 +127,7 @@ class _PcsSeiteState extends State<PcsSeite> {
                   child: WarnKarte(art: HinweisArt.fehler, text: 'Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}'),
                 ),
               EinrichtungsHinweise(_m.liste!.hinweise),
-              if (_m.abbild != null)
-                Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
+              if (_m.abbild != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
@@ -146,11 +147,7 @@ class _PcsSeiteState extends State<PcsSeite> {
                 zaehler: '${sicht.length} von ${alle.length}',
                 onNeuLaden: _m.laden,
                 aktionen: [
-                  FilledButton.icon(
-                    onPressed: () => _bearbeiten(null),
-                    icon: const Icon(Icons.add),
-                    label: const Text('PC hinzufügen'),
-                  ),
+                  FilledButton.icon(onPressed: () => _bearbeiten(null), icon: const Icon(Icons.add), label: const Text('PC hinzufügen')),
                 ],
               ),
               const SizedBox(height: 8),
@@ -169,8 +166,19 @@ class _PcsSeiteState extends State<PcsSeite> {
                     ),
                 ],
                 spalten: [
-                  ListenSpalte(id: 'name', titel: 'Rechner', flex: 3, sortierbar: true, zelle: (c, p) => _NameZelle(pc: p)),
-                  ListenSpalte(id: 'adresse', titel: 'MAC / Adresse', flex: 2, zelle: (c, p) => _AdressZelle(pc: p)),
+                  ListenSpalte(
+                    id: 'name',
+                    titel: 'Rechner',
+                    flex: 3,
+                    sortierbar: true,
+                    zelle: (c, p) => _NameZelle(pc: p),
+                  ),
+                  ListenSpalte(
+                    id: 'adresse',
+                    titel: 'MAC / Adresse',
+                    flex: 2,
+                    zelle: (c, p) => _AdressZelle(pc: p),
+                  ),
                   ListenSpalte(
                     id: 'stand',
                     titel: 'Stand',
@@ -187,7 +195,13 @@ class _PcsSeiteState extends State<PcsSeite> {
                     rechts: true,
                     zelle: (c, p) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: PcKnoepfe(pc: p, einrichtung: einr, aktionen: widget.aktionen, bearbeiten: () => _bearbeiten(p), senkrecht: true),
+                      child: PcKnoepfe(
+                        pc: p,
+                        einrichtung: einr,
+                        aktionen: widget.aktionen,
+                        bearbeiten: () => _bearbeiten(p),
+                        senkrecht: true,
+                      ),
                     ),
                   ),
                 ],
@@ -225,21 +239,24 @@ class _PcsSeiteState extends State<PcsSeite> {
         leerText: 'Noch keine PCs. Mit „PC eintragen“ kommt einer dazu.',
         leerSymbol: Icons.computer_outlined,
         antippen: _oeffnen,
-        kopf: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_m.fehler != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Hinweis('Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}', art: HinweisArt.fehler),
+        kopf: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_m.fehler != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Hinweis('Aktualisieren ging nicht: ${sicherungenFehlerText(_m.fehler!)}', art: HinweisArt.fehler),
+                ),
+              EinrichtungsHinweise(_m.liste!.hinweise),
+              if (_m.abbild != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
+              Text(
+                'Sicherungen laufen im Bereich „${_m.liste!.ns}“ des Backup-Servers.${stand == null ? '' : ' Stand ${uhrzeit(stand)} Uhr.'}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
-            EinrichtungsHinweise(_m.liste!.hinweise),
-            if (_m.abbild != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: AbbildKarte(_m.abbild)),
-            Text(
-              'Sicherungen laufen im Bereich „${_m.liste!.ns}“ des Backup-Servers.${stand == null ? '' : ' Stand ${uhrzeit(stand)} Uhr.'}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ],
+            ],
+          ),
         ),
         spalten: [
           ListenSpalte(

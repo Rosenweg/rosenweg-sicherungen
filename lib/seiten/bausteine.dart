@@ -49,15 +49,17 @@ class StandAnzeige extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (pc.ablauf != null) AblaufKasten(pc: pc, aktionen: ausfuehrlich ? aktionen : null, kurz: !ausfuehrlich),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            StatusSchild(standKurz(art), art: artZu(art)),
-            Text(schrittTitel(art), style: t.labelLarge),
-          ],
-        ),
+        // Solange der Ablauf laeuft, sagt der Kasten darueber, wo er steht („nicht vorgemerkt“ verwirrt nur).
+        if (!ablaufLaeuft || art == PcArt.laeuft)
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusSchild(standKurz(art), art: artZu(art)),
+              Text(schrittTitel(art), style: t.labelLarge),
+            ],
+          ),
         if (art == PcArt.laeuft) ...[
           if (laufSchrittText != null) zeile(laufSchrittText) else zeile('startet …'),
           if (s?.anteil != null) ...[
@@ -65,6 +67,7 @@ class StandAnzeige extends StatelessWidget {
             LinearProgressIndicator(value: s!.anteil, minHeight: 6, semanticsLabel: 'Fortschritt der Sicherung'),
             if (fortschritt != null) zeile(fortschritt),
           ],
+          if (pc.lauf?.fortschritt != null) FortschrittAnzeige(pc.lauf!.fortschritt!),
           if (pc.live != null && !pc.live!.erreichbar)
             zeile('Gerade keine Verbindung zum PC', stil: klein?.copyWith(color: RosenwegFarben.warnung)),
         ],
@@ -103,6 +106,39 @@ class StandAnzeige extends StatelessWidget {
           ],
         ],
       ],
+    );
+  }
+}
+
+/// Balken, Dauer und „steckt vielleicht fest“.
+class FortschrittAnzeige extends StatelessWidget {
+  const FortschrittAnzeige(this.fortschritt, {super.key});
+  final PcFortschritt fortschritt;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final warnung = fortschritt.warnung;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (fortschritt.anteil != null) ...[
+            LinearProgressIndicator(
+              value: fortschritt.anteil!.clamp(0.03, 1).toDouble(),
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(4),
+              color: warnung == null ? null : RosenwegFarben.warnung,
+              semanticsLabel: 'Fortschritt',
+            ),
+            const SizedBox(height: 4),
+          ],
+          Text(fortschritt.text, style: t.bodySmall),
+          if (warnung != null)
+            Text('⚠ $warnung', style: t.bodySmall?.copyWith(color: RosenwegFarben.warnung, fontWeight: FontWeight.w600)),
+        ],
+      ),
     );
   }
 }
@@ -152,6 +188,7 @@ class AblaufKasten extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(ablaufTitel(a.zustand), style: t.titleSmall),
+            if (a.laeuft && a.fortschritt != null) FortschrittAnzeige(a.fortschritt!),
             if (!kurz)
               for (final st in a.schritte)
                 Padding(
@@ -442,14 +479,23 @@ class VmBlock extends StatelessWidget {
   }
 }
 
-/// Stand des Abbilds auf dem Netzstart-Server (CT 135) gegen main, als Warnkarte.
-class AbbildKarte extends StatelessWidget {
+/// Stand des Abbilds auf dem Netzstart-Server (CT 135) gegen main: eine Zeile,
+/// antippen zeigt die Einzelheiten. Von selbst offen nur, wenn es veraltet ist.
+class AbbildKarte extends StatefulWidget {
   const AbbildKarte(this.abbild, {super.key});
   final AbbildStand? abbild;
 
   @override
+  State<AbbildKarte> createState() => _AbbildKarteState();
+}
+
+class _AbbildKarteState extends State<AbbildKarte> {
+  /// null: noch nicht angetippt.
+  bool? _offen;
+
+  @override
   Widget build(BuildContext context) {
-    final a = abbild;
+    final a = widget.abbild;
     if (a == null) return const SizedBox.shrink();
     final v = a.version;
     final art = switch (a.bewertung.stufe) {
@@ -459,10 +505,42 @@ class AbbildKarte extends StatelessWidget {
     };
     final stand = v == null ? 'kein Stand bekannt' : abbildKurzText(v);
     final soll = a.sollKurz == null ? '' : ' · letzter Stand von sicherung/ auf main: ${a.sollKurz}${a.sollTitel == null ? '' : ' „${a.sollTitel}“'}';
-    return WarnKarte(
-      art: art,
-      titel: 'Abbild auf dem Netzstart-Server (CT 135)',
-      text: '$stand$soll${a.bewertung.text.isEmpty ? '' : '\n${a.bewertung.text}'}',
+    final warnt = a.bewertung.stufe == 'warnung';
+    final offen = _offen ?? warnt;
+    final farbe = switch (a.bewertung.stufe) {
+      'warnung' => RosenwegFarben.warnung,
+      'ok' => RosenwegFarben.gut,
+      _ => Theme.of(context).colorScheme.outline,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          type: MaterialType.transparency,
+          child: Semantics(
+            button: true,
+            expanded: offen,
+            child: InkWell(
+              onTap: () => setState(() => _offen = !offen),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  children: [
+                    Icon(warnt ? Icons.warning_amber : (a.bewertung.stufe == 'ok' ? Icons.check_circle_outline : Icons.info_outline), color: farbe, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Abbild auf dem Netzstart-Server${warnt ? ': veraltet' : (a.bewertung.stufe == 'ok' ? ': aktuell' : '')}'),
+                    ),
+                    Icon(offen ? Icons.expand_less : Icons.expand_more, semanticLabel: offen ? 'einklappen' : 'ausklappen'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (offen) WarnKarte(art: art, text: '$stand$soll${a.bewertung.text.isEmpty ? '' : '\n${a.bewertung.text}'}'),
+      ],
     );
   }
 }
