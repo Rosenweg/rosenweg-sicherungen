@@ -110,7 +110,7 @@ class _HauptState extends State<Haupt> {
         return RosenwegGeruest(
           titel: Text(s.app.name),
           logo: logo,
-          aktionen: [_Menue(sitzung: s)],
+          sitzung: s,
           maxBreite: 1400,
           ziele: [
             GeruestZiel(
@@ -145,36 +145,7 @@ class _Rahmen extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       child: FarbLogo(sitzung: sitzung, klein: true),
     ),
-    aktionen: Fensterklasse.von(context).istBreit ? null : [_Menue(sitzung: sitzung)],
     sitzung: sitzung,
     inhalt: kind,
-  );
-}
-
-/// Menue oben rechts: Anmeldung (echter Stand aus der Basis), Ueber, Abmelden.
-class _Menue extends StatelessWidget {
-  const _Menue({required this.sitzung});
-  final RosenwegSitzung sitzung;
-
-  @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    tooltip: 'Mehr',
-    onSelected: (w) async {
-      switch (w) {
-        case 'anmeldung':
-          await zeigeAnmeldung(context, sitzung);
-        case 'ueber':
-          await zeigeUeber(context, sitzung.app);
-        case 'abmelden':
-          if (await frage(context, 'Abmelden?', 'Danach musst du dich neu anmelden.', ja: 'Abmelden')) {
-            await sitzung.abmelden();
-          }
-      }
-    },
-    itemBuilder: (_) => [
-      PopupMenuItem(value: 'anmeldung', child: Text('Anmeldung: ${sitzung.name ?? 'angemeldet'}')),
-      PopupMenuItem(value: 'ueber', child: Text('Über ${sitzung.app.name}')),
-      if (!sitzung.geteiltesTelefon) const PopupMenuItem(value: 'abmelden', child: Text('Abmelden')),
-    ],
   );
 }
