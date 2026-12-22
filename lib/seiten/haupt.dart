@@ -24,8 +24,12 @@ import 'pcs_seite.dart';
 /// Nur fuer Technik und Praesident (wie sicherungen.html). Auf geteilten
 /// Telefonen gibt es die App nicht (nicht im Katalog der geteilten Telefone).
 class Haupt extends StatefulWidget {
-  const Haupt({super.key, required this.sitzung});
+  const Haupt({super.key, required this.sitzung, this.hintergrund});
   final RosenwegSitzung sitzung;
+
+  /// Abfrage im Hintergrund beim System anmelden (main.dart); null = nicht
+  /// (Attrappe, Tests).
+  final Future<void> Function()? hintergrund;
 
   @override
   State<Haupt> createState() => _HauptState();
@@ -43,10 +47,40 @@ class _HauptState extends State<Haupt> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !r.geladen && !r.laedt) r.laden().then((_) {}, onError: (_) {});
     });
+    if (widget.hintergrund != null) {
+      r.addListener(_benachrichtigungen);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _benachrichtigungen());
+    }
+  }
+
+  bool _eingerichtet = false;
+  void Function()? _abmeldenAbmelden;
+
+  /// Sobald der Zugang feststeht (Technik, Praesident): Benachrichtigungen
+  /// einrichten, Abfrage im Hintergrund anmelden, beim ersten Mal um Erlaubnis
+  /// fragen. Ohne Zugang nichts.
+  Future<void> _benachrichtigungen() async {
+    final s = widget.sitzung;
+    if (_eingerichtet || !mounted || s.rechte.stand == null || !s.rechte.zugang) return;
+    _eingerichtet = true;
+    try {
+      _abmeldenAbmelden = s.vorAbmelden(() => HintergrundAbfrage.abmelden(s.app));
+      await Benachrichtigung.einrichten(s.app);
+      await widget.hintergrund?.call();
+      final sp = await AppSpeicher.app();
+      if (await sp.lesen('erlaubnis-gefragt') != true) {
+        await sp.schreiben('erlaubnis-gefragt', true);
+        await Benachrichtigung.erlaubnisFragen();
+      }
+    } catch (e) {
+      Protokoll.schreiben('Benachrichtigungen', e);
+    }
   }
 
   @override
   void dispose() {
+    if (widget.hintergrund != null) widget.sitzung.rechte.removeListener(_benachrichtigungen);
+    _abmeldenAbmelden?.call();
     aktionen.dispose();
     modell.dispose();
     super.dispose();

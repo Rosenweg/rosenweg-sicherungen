@@ -30,3 +30,10 @@ auf dem Backup-Server bleiben. Es geht nicht, solange eine Sicherung läuft oder
 ## Hinweise zur Einrichtung
 Fehlt auf dem Server etwas, steht es in einem gelben Kasten: was deshalb nicht geht und wer es
 einrichtet (der Administrator des Servers). Das lässt sich nicht in der App anklicken.
+
+## Benachrichtigungen
+
+Ist eine Sicherung fertig, fehlgeschlagen oder nicht in Ordnung, geht die Verbindung verloren,
+ist der Ablauf „Sicherung starten“ durch (die Sicherung läuft) oder startet eine vorgemerkte Sicherung nicht von selbst, kommt eine Benachrichtigung mit dem
+Namen des PCs – auf Android sofort (Google FCM, sonst eigene Verbindung zum Rosenweg; spätestens
+nach 15 Minuten), auch bei geschlossener App. Je PC steht immer die neueste Meldung.
