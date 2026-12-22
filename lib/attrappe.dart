@@ -28,6 +28,9 @@ class Attrappe implements Transport {
   final List<String> vormerkenFehlt;
   final List<String> pbsFehlt;
   final bool pbsLesbar;
+
+  /// Meldungen fuer die Benachrichtigungen (GET /api/sicherungen/meldungen), neueste zuerst.
+  final List<Map<String, Object?>> meldungen = [];
   final List<String> wiederherstellenFehlt;
   final List<String> umstellenFehlt;
 
@@ -388,6 +391,8 @@ class Attrappe implements Transport {
             },
           },
         );
+      case 'GET /api/sicherungen/meldungen':
+        return _ok({'meldungen': meldungen});
       case 'GET /api/sicherungen/pbs':
         return pbsLesbar ? _ok(_pbs) : _fehler(502, 'PBS nicht lesbar: connect ECONNREFUSED');
       case 'GET /api/sicherungen/pcs':
