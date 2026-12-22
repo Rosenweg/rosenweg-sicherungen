@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /// Abfrage fuer Benachrichtigungen: Sicherung beendet (gut oder nicht),
-/// Verbindung verloren, automatischer Start gescheitert
+/// Verbindung verloren, automatischer Start gescheitert, Ablauf "Sicherung
+/// starten" fertig
 /// (GET /api/sicherungen/meldungen, die letzten 7 Tage).
 ///
 /// Android: sofort nach einer Push-Meldung des Servers (FCM, sonst eigene
@@ -32,7 +33,8 @@ class Meldung {
   final String pc;
   final String name;
 
-  /// `erfolg`, `nicht_in_ordnung`, `fehler`, `verloren`, `auto-fehlgeschlagen`.
+  /// `erfolg`, `nicht_in_ordnung`, `fehler`, `verloren`, `auto-fehlgeschlagen`,
+  /// `ablauf-fertig` (Ablauf "Sicherung starten" durchgelaufen, die Sicherung laeuft).
   final String art;
   final String? text;
 
@@ -43,6 +45,7 @@ class Meldung {
         'fehler' => 'Sicherung fehlgeschlagen',
         'verloren' => 'Sicherung: Verbindung verloren',
         'auto-fehlgeschlagen' => 'Sicherung startete nicht von selbst',
+        'ablauf-fertig' => 'Sicherung läuft',
         _ => 'Sicherung',
       }} – $name';
 }

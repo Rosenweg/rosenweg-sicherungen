@@ -19,6 +19,7 @@ void main() {
     expect(t('nicht_in_ordnung'), 'Sicherung nicht in Ordnung – buero-pc');
     expect(t('verloren'), 'Sicherung: Verbindung verloren – buero-pc');
     expect(t('auto-fehlgeschlagen'), 'Sicherung startete nicht von selbst – buero-pc');
+    expect(t('ablauf-fertig'), 'Sicherung läuft – buero-pc');
   });
 
   test('Abfrage: erster Lauf still, dann jede neue Meldung einmal, je PC die neueste', () async {

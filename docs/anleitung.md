@@ -33,7 +33,7 @@ einrichtet (der Administrator des Servers). Das lässt sich nicht in der App ank
 
 ## Benachrichtigungen
 
-Ist eine Sicherung fertig, fehlgeschlagen oder nicht in Ordnung, geht die Verbindung verloren
-oder startet eine vorgemerkte Sicherung nicht von selbst, kommt eine Benachrichtigung mit dem
+Ist eine Sicherung fertig, fehlgeschlagen oder nicht in Ordnung, geht die Verbindung verloren,
+ist der Ablauf „Sicherung starten“ durch (die Sicherung läuft) oder startet eine vorgemerkte Sicherung nicht von selbst, kommt eine Benachrichtigung mit dem
 Namen des PCs – auf Android sofort (Google FCM, sonst eigene Verbindung zum Rosenweg; spätestens
 nach 15 Minuten), auch bei geschlossener App. Je PC steht immer die neueste Meldung.
