@@ -110,7 +110,7 @@ class _HauptState extends State<Haupt> {
             kind: const KeineBerechtigungAnzeige(
               text:
                   'Rosenweg Sicherungen ist für Technik und Präsident. '
-                  'Wenn du die App brauchst, melde dich bei der Technik.',
+                  'Wenn Sie die App brauchen, melden Sie sich bitte bei der Technik.',
             ),
           );
         }
